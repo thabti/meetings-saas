@@ -127,8 +127,8 @@ def enrich_recent_meetings(
 
 
 MAX_ANALYZE_PER_RUN = 4
-FIRST_SYNC_DAYS = 120     # first run: bring in the last four months of Meet notes
-RESYNC_DAYS = 21          # later runs: docs changed in the last three weeks (Gemini edits notes after the call)
+FIRST_SYNC_DAYS = 14      # default: bring in the last two weeks of Meet notes (user can expand in Settings)
+RESYNC_DAYS = 14          # later runs: docs changed in the last two weeks
 
 _TITLE_TIME = re.compile(r"(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2})(?: (GMT([+-]\d{1,2}):?(\d{2})?|[A-Z]{2,5}))?")
 _TZ_ABBR = {"UTC": 0, "GMT": 0, "EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "PST": -8, "PDT": -7, "CET": 1,
@@ -199,8 +199,12 @@ def import_meet_notes(db: Database, client: GoogleWorkspaceClient, user: dict[st
     tz = user_tz(user.get("settings") or {})
     existing = {m.get("external_id"): m for m in db.list_meetings(user["id"], limit=5000)}
     first = not any(str(k or "").startswith("gdrive-") for k in existing)
-    days = FIRST_SYNC_DAYS if first else RESYNC_DAYS
-    docs = client.find_meet_notes(days=days, limit=600 if first else 200)
+    raw_sync_days = (user.get("settings") or {}).get("sync_days")
+    if isinstance(raw_sync_days, int) and raw_sync_days >= 1:
+        days = max(1, min(365, raw_sync_days))
+    else:
+        days = FIRST_SYNC_DAYS if first else RESYNC_DAYS
+    docs = client.find_meet_notes(days=days, limit=250)
     events = db.list_all_calendar_events(user["id"], days_back=days + 7, days_ahead=1) if docs else []
     imported = unchanged = 0
     for f in docs:
@@ -277,8 +281,9 @@ def sync_google_workspace(
 
         if any("calendar" in s for s in scopes):
             try:
-                first = db.last_job(user["id"], "google_sync") is None or not db.list_all_calendar_events(user["id"], days_back=30, days_ahead=0)
-                events = client.list_calendar_events(days_back=60 if first else 14, days_ahead=21)
+                raw_sync_days = (user.get("settings") or {}).get("sync_days")
+                sync_days = int(raw_sync_days) if isinstance(raw_sync_days, int) and raw_sync_days >= 1 else 14
+                events = client.list_calendar_events(days_back=max(1, min(365, sync_days)), days_ahead=21)
                 for ev in events:
                     db.upsert_calendar_event(
                         user_id=user["id"],

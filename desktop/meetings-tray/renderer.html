@@ -145,6 +145,14 @@ select { font-family:inherit; }
         <button class="btn" id="addFolderBtn" style="height:26px;font-size:11.5px">+ Add Folder</button>
       </div>
       <div id="sources"></div>
+      <label class="f" style="margin:10px 0 0">Sync previous meetings window
+        <select id="syncDaysSel">
+          <option value="7">Last 7 days</option>
+          <option value="14">Last 14 days (2 weeks · Recommended)</option>
+          <option value="30">Last 30 days</option>
+          <option value="0">All available history</option>
+        </select>
+      </label>
     </div>
 
     <div class="card">
@@ -376,6 +384,7 @@ function render(data) {
   $('#detectMode').value = CFG.detectMode || 'notify';
   $('#delAudioChk').checked = CFG.deleteAudioAfterTranscribe !== false;
   $('#loginChk').checked = Boolean(CFG.launchAtLogin);
+  $('#syncDaysSel').value = String(typeof CFG.syncDays === 'number' ? CFG.syncDays : 14);
   $('#syncBtn').disabled = data.syncing || !authed;
   $('#syncBtn').textContent = data.syncing ? 'Syncing…' : 'Sync Now';
 
@@ -400,6 +409,7 @@ async function saveCfg() {
   CFG.detectMode = $('#detectMode').value;
   CFG.deleteAudioAfterTranscribe = $('#delAudioChk').checked;
   CFG.launchAtLogin = $('#loginChk').checked;
+  CFG.syncDays = Number($('#syncDaysSel').value);
   await window.meetingsTray.saveConfig(CFG);
   render(await window.meetingsTray.getState());
 }
@@ -407,6 +417,7 @@ async function saveCfg() {
 $('#detectMode').addEventListener('change', saveCfg);
 $('#delAudioChk').addEventListener('change', saveCfg);
 $('#loginChk').addEventListener('change', saveCfg);
+$('#syncDaysSel').addEventListener('change', saveCfg);
 $('#syncBtn').addEventListener('click', async () => { await window.meetingsTray.syncNow(); render(await window.meetingsTray.getState()); });
 $('#openBtn').addEventListener('click', () => window.meetingsTray.openDashboard());
 $('#signOutBtn').addEventListener('click', async () => { await window.meetingsTray.signOut(); render(await window.meetingsTray.getState()); });

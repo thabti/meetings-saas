@@ -62,6 +62,7 @@ function getConfig() {
     userEmail: saved.userEmail || '',
     userName: saved.userName || '',
     intervalSec: saved.intervalSec || 60,
+    syncDays: typeof saved.syncDays === 'number' ? saved.syncDays : 14,
     launchAtLogin: Boolean(saved.launchAtLogin),
     detectMode: saved.detectMode || 'notify', // 'off' | 'notify' | 'auto'
     activeModel: saved.activeModel || 'base.en-q8_0',
@@ -261,12 +262,19 @@ async function runSync() {
   broadcast();
 
   const state = getSyncState();
+  const syncDays = typeof cfg.syncDays === 'number' ? cfg.syncDays : 14;
+  const cutoffDate = syncDays > 0
+    ? new Date(Date.now() - syncDays * 24 * 3600 * 1000).toISOString().slice(0, 10)
+    : '';
   let items = [];
   for (const src of cfg.sources) {
     if (!src.enabled || !src.path) continue;
     if (src.kind === 'anarlog') items.push(...collectAnarlog(src.path));
     else if (src.kind === 'granola') items.push(...collectGranola(src.path));
     else items.push(...collectFolder(src.path, src.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')));
+  }
+  if (cutoffDate) {
+    items = items.filter(it => !it.meeting_date || it.meeting_date >= cutoffDate);
   }
 
   let pushed = 0;

@@ -98,6 +98,7 @@ class UpdateSettingsBody(BaseModel):
     llm_order: list[str] | None = None
     use_platform_ai: bool | None = None
     timezone: str | None = None
+    sync_days: int | None = None
 
 
 class CreateActionBody(BaseModel):
@@ -746,6 +747,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             patch["use_platform_ai"] = bool(body.use_platform_ai)
         if body.timezone is not None:
             patch["timezone"] = body.timezone.strip()[:60]
+        if body.sync_days is not None:
+            patch["sync_days"] = max(1, min(365, int(body.sync_days)))
         updated = database.update_user_settings(user["id"], patch) if patch else user
         if body.name is not None and body.name.strip():
             with database.connection() as conn:

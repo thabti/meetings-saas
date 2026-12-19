@@ -237,7 +237,7 @@ def push_meeting(server_url: str, token: str, item: dict[str, Any]) -> dict[str,
         return json.loads(resp.read().decode("utf-8"))
 
 
-def run_once(cfg: dict[str, Any]) -> int:
+def run_once(cfg: dict[str, Any], days_override: int | None = None) -> int:
     server = str(cfg.get("server_url") or "").strip()
     token = str(cfg.get("token") or "").strip()
     if not server or not token:
@@ -248,7 +248,12 @@ def run_once(cfg: dict[str, Any]) -> int:
     state = load_json(STATE_FILE, {"hashes": {}, "last_sync": None, "total_synced": 0})
     hashes: dict[str, str] = state.setdefault("hashes", {})
 
+    sync_days = days_override if days_override is not None else int(cfg.get("sync_days", 14))
+    cutoff = (dt.date.today() - dt.timedelta(days=sync_days)).isoformat() if sync_days > 0 else ""
+
     items = [*collect_anarlog(), *collect_granola(), *collect_drop_folder(drop_dir)]
+    if cutoff:
+        items = [it for it in items if not it.get("meeting_date") or it["meeting_date"] >= cutoff]
     pushed = 0
     for item in items:
         h = content_hash(item["title"] + "\n" + item["content"])

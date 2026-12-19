@@ -5587,9 +5587,12 @@ function googleSection(row) {
     <a class="btn2" href="/auth/google/login" style="background:var(--ink);color:#fff;border-color:var(--ink);text-decoration:none">${g.connected ? 'Reconnect Google' : 'Connect Google'}</a>
     ${g.connected ? '<button class="btn2" id="saasGoogleSyncBtn">Sync now</button>' : ''}
   </div><div class="muted small" id="saasGoogleSyncMsg" style="margin-top:4px"></div>`;
+  const syncDays = Number(u?.settings?.sync_days) || 14;
+  const daysSeg = `<div class="seg">${[7, 14, 30, 90].map(v => `<button data-sync-days="${v}" class="${syncDays === v ? 'on' : ''}">${v}d</button>`).join('')}</div>`;
   return `<section class="setsec"><p class="label">Google Workspace (OAuth)</p>
     <p class="set-intro">Connecting Google lets Meetings bring in your calendar, Gemini’s meeting notes and the emails around each meeting — so prep briefs and summaries have the full picture.</p>
     ${row('Google account', g.connected ? `Connected as <b>${esc(u.email || '')}</b>. Tokens are encrypted at rest in Neon PostgreSQL.` : 'Connect your Google account to sync Calendar events, Meet “Notes by Gemini” from Drive, and Gmail context.', actions)}
+    ${row('Sync history window', 'How far back to pull previous Calendar events and Google Meet notes (default: 14 days / 2 weeks).', daysSeg)}
     <details class="howit"><summary>What Meetings can and can’t do with your Google account</summary><div class="hb">
       <ul>
         <li><b>Calendar</b> (read-only) — upcoming events, attendees and Meet links for the calendar view and prep briefs.</li>
@@ -6912,6 +6915,13 @@ document.addEventListener('click', async e => {
       await load();
     } catch (ex) { if (msg) msg.textContent = ex.message; }
     finally { demoBtn.disabled = false; demoBtn.textContent = 'Load demo meetings'; }
+    return;
+  }
+  const sd = e.target.closest('[data-sync-days]');
+  if (sd) {
+    const val = Number(sd.dataset.syncDays) || 14;
+    await fetch('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({sync_days: val})});
+    await load();
     return;
   }
   const gsync = e.target.closest('#saasGoogleSyncBtn');
