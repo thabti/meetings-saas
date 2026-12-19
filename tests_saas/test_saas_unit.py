@@ -103,3 +103,126 @@ def test_ai_candidate_resolution_user_then_platform():
     user_no_plat = {"id": "u1", "settings": {"use_platform_ai": False}}
     cands2 = engine._resolve_candidates(user_no_plat)
     assert len(cands2) == 1 and cands2[0][0] == "openai"
+
+
+def test_data_adapter_md_and_api_data_contract():
+    from saas.data_adapter import build_api_data, md_to_html
+
+    rendered = md_to_html("## Summary\n- Shipped **v2**\n- Linked [Docs](https://example.com)")
+    assert "<h4>Summary</h4>" in rendered
+    assert "<strong>v2</strong>" in rendered
+    assert '<a href="https://example.com"' in rendered
+
+    class StubDB:
+        def list_meetings(self, _uid, limit=250):
+            return [{
+                "id": "m1", "title": "Weekly Sync", "meeting_date": "2026-12-19",
+                "start_time": "2026-12-19T10:00:00+00:00", "end_time": "2026-12-19T10:30:00+00:00",
+                "attendees": ["Alice", "Bob"], "summary_md": "We decided to launch.",
+                "decisions": ["Launch Monday"], "transcript_text": "Alice: hi", "raw_md": "notes",
+                "source": "manual", "reviewed": False, "meta": {}, "updated_at": "2026-12-19T11:00:00+00:00",
+            }]
+        def list_actions(self, _uid, include_done=True):
+            return [
+                {"id": "a1", "meeting_id": "m1", "action_key": "m1::Send deck", "text": "Send deck", "owner": "Alice", "due_date": "2026-12-20", "done": False, "pinned": True, "priority": "normal", "source": "ai", "updated_at": "2026-12-19T11:00:00+00:00"},
+                {"id": "a2", "meeting_id": None, "action_key": "custom::x1", "text": "Follow up", "owner": "Alice", "due_date": "", "done": False, "pinned": False, "priority": "topic:Ops", "source": "manual", "created_at": "2026-12-19T11:00:00+00:00"},
+            ]
+        def list_all_calendar_events(self, _uid):
+            return [{"id": "e1", "title": "Weekly Sync", "start_time": "2026-12-19T10:00:00+00:00", "end_time": "2026-12-19T10:30:00+00:00", "attendees": ["Alice"], "hangout_link": "https://meet.google.com/abc", "html_link": "", "description": "Agenda", "prep_brief": {}}]
+        def list_all_latest_digests(self, _uid): return {}
+        def list_meeting_links(self, _uid): return []
+        def list_annotations(self, _uid): return [{"id": "an1", "meeting_id": "m1", "quote": "launch", "note": "key", "tag": "decision", "where_loc": "summary", "created_at": "2026-12-19T11:00:00+00:00"}]
+        def list_jobs(self, _uid, limit=10): return []
+        def list_projects(self, _uid): return [{"id": "p1", "slug": "core", "name": "Core", "description": "Core app", "color": "#b4593c", "status": "active", "summary": {"category": "Product", "pinned": True}, "open_actions": 1, "updated_at": "2026-12-19T11:00:00+00:00"}]
+        def list_meeting_projects(self, _uid): return [{"meeting_id": "m1", "project_id": "p1"}]
+
+    user = {"id": "u1", "email": "alice@example.com", "name": "Alice", "avatar_url": "", "settings": {}}
+    d = build_api_data(StubDB(), user, google_info={"connected": False, "services": {}, "scopes": []}, ai_providers=[])  # type: ignore[arg-type]
+    assert d["me"] == "Alice"
+    assert len(d["meetings"]) == 1 and d["meetings"][0]["title"] == "Weekly Sync"
+    assert d["pins"] == ["m1::Send deck"]
+    assert len(d["custom_actions"]) == 1 and d["custom_actions"][0]["topic"] == "Ops"
+    assert len(d["annotations"]) == 1
+    assert d["projects"]["projects"][0]["meetings"] == ["m1"]
+    assert d["decisions"]["decisions"][0]["title"] == "Launch Monday"
+    assert isinstance(d["people"], list) and d["people"][0]["name"] == "Alice"
+    assert "2026-12-19" in d["days"]
+    assert d["weekly"] is not None and d["weekly"]["headline"]
+
+
+def test_ui_assets_and_styled_pages():
+    from fastapi.testclient import TestClient
+    from saas.app import create_app
+
+    user = {"id": "u1", "email": "alice@example.com", "name": "Alice", "avatar_url": "", "settings": {}}
+
+    class MiniDB:
+        def init_schema(self): pass
+        def ping(self): return True
+        def get_user_by_session_hash(self, h): return user if h else None
+        def list_ai_usage(self, _uid, days=30): return []
+        def list_jobs(self, _uid, limit=20): return []
+        def list_ai_credentials(self, _uid): return []
+        def get_oauth_token(self, _uid, _prov): return None
+        def inventory_user_data(self, _uid):
+            return {"word": "DELETE", "notes": 2, "files": 5, "bytes": 10240, "parts": [{"label": "Meetings", "files": 2, "bytes": 8192}], "items": [{"label": "Meetings", "count": 2}]}
+        def update_user_settings(self, _uid, patch):
+            user["settings"] = {**user["settings"], **patch}
+            return user
+
+    app = create_app(Settings(session_secret="test-secret"), db=MiniDB())  # type: ignore[arg-type]
+    client = TestClient(app)
+
+    assert client.get("/logo.svg").status_code == 200
+    assert client.get("/favicon.svg").status_code == 200
+    assert client.get("/manifest.webmanifest").status_code == 200
+    assert client.get("/fonts/fonts.css").status_code == 200
+    assert client.get("/fonts/geist-latin.woff2").status_code == 200
+    assert client.get("/icons/192.png").status_code == 200
+    assert client.get("/sw.js").status_code == 200
+
+    # Unauthenticated checks
+    login = client.get("/login")
+    assert login.status_code == 200
+    assert "#fffefa" in login.text and "#b4593c" in login.text and "/logo.svg" in login.text
+    assert client.get("/install").status_code == 200
+    assert "Install Meetings" in client.get("/install").text
+    assert client.get("/setup", follow_redirects=False).status_code == 302
+    assert client.get("/api/data").status_code == 401
+
+    # Authenticated checks for /setup, /api/usage, /api/queue, /mcp, /api/project-category-suggest
+    client.cookies.set("meetings_session", "valid-token")
+    setup_resp = client.get("/setup")
+    assert setup_resp.status_code == 200
+    assert "Welcome to Meetings" in setup_resp.text and "Connect an AI (BYOK)" in setup_resp.text
+
+    usage = client.get("/api/usage?days=7").json()
+    assert "totals" in usage and "by_provider" in usage and "by_day" in usage and "tools" in usage
+
+    queue = client.get("/api/queue").json()
+    assert "budget" in queue and "limit_claude_usd" in queue["budget"] and "today" in queue and "rules" in queue
+
+    mcp = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}).json()
+    assert len(mcp["result"]["tools"]) >= 4
+
+    cat = client.post("/api/project-category-suggest", json={"name": "Cloud API Platform"}).json()
+    assert cat["category"] == "Engineering"
+
+    bk = client.get("/api/backups").json()
+    assert bk["available"] is True and isinstance(bk["dir"], str) and isinstance(bk["backups"], list)
+    assert client.post("/api/backup").json()["ok"] is True
+
+    inv = client.get("/api/reset").json()
+    assert inv["word"] == "DELETE" and "parts" in inv and "bytes" in inv
+
+    st = client.get("/api/setup/status").json()
+    assert "claude_token" in st["api_keys"] and "providers" in st
+    assert client.post("/api/setup/config", json={"atlassian": {"site": "https://x.atlassian.net", "cloud_id": "cid"}}).json()["ok"] is True
+
+    gs = client.get("/api/google-status").json()
+    assert gs["gwscli"]["installed"] is True and isinstance(gs["summary"], list)
+
+    assert client.get("/api/chat-spaces").json() == {"spaces": []}
+    assert client.post("/api/open-url", json={"url": "https://example.com"}).status_code == 501
+
+

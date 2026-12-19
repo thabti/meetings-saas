@@ -212,6 +212,35 @@ CREATE TABLE IF NOT EXISTS ai_usage (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_ai_usage_user_created ON ai_usage(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS annotations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    meeting_id TEXT NOT NULL,
+    quote TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    tag TEXT NOT NULL DEFAULT '',
+    where_loc TEXT NOT NULL DEFAULT '',
+    hidden BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_annotations_user ON annotations(user_id, meeting_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS chats (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    meeting_id TEXT NOT NULL DEFAULT '',
+    project TEXT NOT NULL DEFAULT '',
+    page TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL DEFAULT '',
+    sources JSONB NOT NULL DEFAULT '[]'::jsonb,
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_chats_user_created ON chats(user_id, created_at DESC);
 """
 
 
@@ -912,3 +941,319 @@ class Database:
                 """,
                 (user_id, provider, model, job_type, input_chars, output_chars, status, error[:500]),
             )
+
+    def list_ai_usage(self, user_id: str, days: int = 30) -> list[dict[str, Any]]:
+        since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM ai_usage WHERE user_id = %s AND created_at >= %s ORDER BY created_at DESC LIMIT 2000",
+                (user_id, since),
+            ).fetchall()
+            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+
+    # ---------- Full Dashboard Helpers ----------
+
+    def list_all_calendar_events(self, user_id: str, days_back: int = 60, days_ahead: int = 30) -> list[dict[str, Any]]:
+        since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days_back)
+        until = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=days_ahead)
+        with self.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM calendar_events
+                WHERE user_id = %s AND start_time >= %s AND start_time <= %s
+                ORDER BY start_time ASC
+                LIMIT 500
+                """,
+                (user_id, since, until),
+            ).fetchall()
+            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+
+    def list_all_latest_digests(self, user_id: str) -> dict[str, dict[str, dict[str, Any]]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT ON (meeting_id, kind) *
+                FROM meeting_digests
+                WHERE user_id = %s
+                ORDER BY meeting_id, kind, created_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+        out: dict[str, dict[str, dict[str, Any]]] = {}
+        for r in rows:
+            s = _serialize_row(r)
+            if s:
+                out.setdefault(s["meeting_id"], {})[s["kind"]] = s
+        return out
+
+    def update_action_by_key(
+        self,
+        user_id: str,
+        action_key: str,
+        *,
+        done: bool | None = None,
+        owner: str | None = None,
+        pinned: bool | None = None,
+        text: str | None = None,
+        due_date: str | None = None,
+    ) -> dict[str, Any] | None:
+        sets = ["updated_at = now()"]
+        params: list[Any] = []
+        if done is not None:
+            sets.append("done = %s")
+            params.append(done)
+            sets.append("done_at = now()" if done else "done_at = NULL")
+        if owner is not None:
+            sets.append("owner = %s")
+            params.append(owner.strip()[:120])
+        if pinned is not None:
+            sets.append("pinned = %s")
+            params.append(pinned)
+        if text is not None:
+            sets.append("text = %s")
+            params.append(text.strip()[:500])
+        if due_date is not None:
+            sets.append("due_date = %s")
+            params.append(due_date.strip()[:40])
+        params.extend([user_id, action_key])
+        with self.connection() as conn:
+            row = conn.execute(
+                f"UPDATE actions SET {', '.join(sets)} WHERE user_id = %s AND action_key = %s RETURNING *",
+                params,
+            ).fetchone()
+            return _serialize_row(row)
+
+    def delete_action_by_key(self, user_id: str, action_key: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM actions WHERE user_id = %s AND action_key = %s", (user_id, action_key))
+
+    def list_meeting_projects(self, user_id: str) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT meeting_id, project_id FROM meeting_projects WHERE user_id = %s",
+                (user_id,),
+            ).fetchall()
+            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+
+    def set_meeting_projects(self, user_id: str, meeting_id: str, project_ids: list[str]) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "DELETE FROM meeting_projects WHERE user_id = %s AND meeting_id = %s",
+                (user_id, meeting_id),
+            )
+            for pid in project_ids:
+                conn.execute(
+                    "INSERT INTO meeting_projects (user_id, meeting_id, project_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                    (user_id, meeting_id, pid),
+                )
+
+    def list_meeting_links(self, user_id: str) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT source_meeting_id, target_meeting_id, reason, created_at FROM meeting_links WHERE user_id = %s",
+                (user_id,),
+            ).fetchall()
+            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+
+    def set_meeting_link(self, user_id: str, src_id: str, dst_id: str, on: bool = True, reason: str = "") -> None:
+        with self.connection() as conn:
+            if on:
+                conn.execute(
+                    """
+                    INSERT INTO meeting_links (user_id, source_meeting_id, target_meeting_id, reason)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (user_id, source_meeting_id, target_meeting_id) DO UPDATE SET reason = EXCLUDED.reason
+                    """,
+                    (user_id, src_id, dst_id, reason[:200]),
+                )
+            else:
+                conn.execute(
+                    """
+                    DELETE FROM meeting_links
+                    WHERE user_id = %s AND (
+                        (source_meeting_id = %s AND target_meeting_id = %s)
+                        OR (source_meeting_id = %s AND target_meeting_id = %s)
+                    )
+                    """,
+                    (user_id, src_id, dst_id, dst_id, src_id),
+                )
+
+    def update_project_fields(
+        self,
+        user_id: str,
+        project_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        color: str | None = None,
+        status: str | None = None,
+        summary_patch: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        sets = ["updated_at = now()"]
+        params: list[Any] = []
+        if name is not None:
+            sets.append("name = %s")
+            params.append(name.strip()[:120])
+        if description is not None:
+            sets.append("description = %s")
+            params.append(description.strip()[:2000])
+        if color is not None:
+            sets.append("color = %s")
+            params.append(color.strip()[:30])
+        if status is not None:
+            sets.append("status = %s")
+            params.append(status.strip()[:40])
+        if summary_patch is not None:
+            sets.append("summary = summary || %s::jsonb")
+            params.append(json.dumps(summary_patch))
+        params.extend([user_id, project_id])
+        with self.connection() as conn:
+            row = conn.execute(
+                f"UPDATE projects SET {', '.join(sets)} WHERE user_id = %s AND id = %s RETURNING *",
+                params,
+            ).fetchone()
+            return _serialize_row(row)
+
+    # ---------- Annotations ----------
+
+    def list_annotations(self, user_id: str) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM annotations WHERE user_id = %s AND hidden = FALSE ORDER BY created_at DESC LIMIT 1000",
+                (user_id,),
+            ).fetchall()
+            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+
+    def add_annotation(
+        self, user_id: str, meeting_id: str, quote: str, note: str, tag: str = "", where_loc: str = ""
+    ) -> dict[str, Any]:
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO annotations (user_id, meeting_id, quote, note, tag, where_loc)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (user_id, meeting_id[:200], quote[:2000], note[:2000], tag[:60], where_loc[:120]),
+            ).fetchone()
+            return _serialize_row(row)  # type: ignore[return-value]
+
+    def edit_annotation(self, user_id: str, ann_id: str, note: str, tag: str = "") -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                UPDATE annotations SET note = %s, tag = %s, updated_at = now()
+                WHERE user_id = %s AND id = %s RETURNING *
+                """,
+                (note[:2000], tag[:60], user_id, ann_id),
+            ).fetchone()
+            return _serialize_row(row)
+
+    def hide_annotation(self, user_id: str, ann_id: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "UPDATE annotations SET hidden = TRUE, updated_at = now() WHERE user_id = %s AND id = %s RETURNING *",
+                (user_id, ann_id),
+            ).fetchone()
+            return _serialize_row(row)
+
+    # ---------- Chat History ----------
+
+    def list_chats(
+        self,
+        user_id: str,
+        limit: int = 100,
+        meeting_id: str | None = None,
+        project: str | None = None,
+        page: str | None = None,
+    ) -> list[dict[str, Any]]:
+        where = ["user_id = %s"]
+        params: list[Any] = [user_id]
+        if meeting_id:
+            where.append("meeting_id = %s")
+            params.append(meeting_id)
+        if project:
+            where.append("project = %s")
+            params.append(project)
+        if page:
+            where.append("page = %s")
+            params.append(page)
+        params.append(limit)
+        with self.connection() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM chats WHERE {' AND '.join(where)} ORDER BY created_at ASC LIMIT %s",
+                params,
+            ).fetchall()
+            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+
+    def add_chat(
+        self,
+        user_id: str,
+        question: str,
+        answer: str,
+        sources: list[Any] | None = None,
+        meeting_id: str = "",
+        project: str = "",
+        page: str = "",
+        provider: str = "",
+        model: str = "",
+    ) -> dict[str, Any]:
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO chats (user_id, meeting_id, project, page, question, answer, sources, provider, model)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *
+                """,
+                (
+                    user_id,
+                    meeting_id[:200],
+                    project[:200],
+                    page[:80],
+                    question[:2000],
+                    answer[:20000],
+                    Jsonb(sources or []),
+                    provider[:60],
+                    model[:120],
+                ),
+            ).fetchone()
+            return _serialize_row(row)  # type: ignore[return-value]
+
+    # ---------- Inventory & Reset ----------
+
+    def inventory_user_data(self, user_id: str) -> dict[str, Any]:
+        with self.connection() as conn:
+            m = int((conn.execute("SELECT count(*) AS c FROM meetings WHERE user_id = %s", (user_id,)).fetchone() or {}).get("c") or 0)
+            a = int((conn.execute("SELECT count(*) AS c FROM actions WHERE user_id = %s", (user_id,)).fetchone() or {}).get("c") or 0)
+            p = int((conn.execute("SELECT count(*) AS c FROM projects WHERE user_id = %s", (user_id,)).fetchone() or {}).get("c") or 0)
+            e = int((conn.execute("SELECT count(*) AS c FROM calendar_events WHERE user_id = %s", (user_id,)).fetchone() or {}).get("c") or 0)
+        parts = [
+            {"label": "Meetings & transcripts", "files": m, "bytes": m * 4096},
+            {"label": "Action items", "files": a, "bytes": a * 256},
+            {"label": "Projects", "files": p, "bytes": p * 512},
+            {"label": "Calendar events", "files": e, "bytes": e * 512},
+        ]
+        total_files = m + a + p + e
+        total_bytes = sum(x["bytes"] for x in parts)
+        return {
+            "word": "DELETE",
+            "notes": m,
+            "files": total_files,
+            "bytes": total_bytes,
+            "parts": parts,
+            "items": [{"label": x["label"], "count": x["files"]} for x in parts],
+        }
+
+    def reset_user_data(self, user_id: str) -> dict[str, Any]:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM annotations WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM chats WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM meeting_links WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM meeting_projects WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM meeting_digests WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM actions WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM meetings WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM projects WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM calendar_events WHERE user_id = %s", (user_id,))
+            conn.execute("DELETE FROM sync_jobs WHERE user_id = %s", (user_id,))
+        return {"ok": True, "removed": True}

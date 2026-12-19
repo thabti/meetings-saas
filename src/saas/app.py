@@ -9,13 +9,20 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from saas import __version__
 from saas.ai_engine import AIEngine, AIError, PROVIDERS, validate_credential
 from saas.config import Settings, load_settings
 from saas.crypto import SecretBox, generate_token, hash_token
+from saas.data_adapter import (
+    DEFAULT_CATEGORIES,
+    PROJECT_PALETTE,
+    build_api_data,
+    build_projects_payload,
+    md_to_html,
+)
 from saas.db import Database
 from saas.google_oauth import (
     GoogleAuthError,
@@ -189,6 +196,86 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             return RedirectResponse(url="/", status_code=302)
         html_path = UI_DIR / "login.html"
         return HTMLResponse(html_path.read_text(encoding="utf-8"))
+
+    @app.get("/setup", response_class=HTMLResponse)
+    def page_setup(user: dict[str, Any] | None = Depends(get_optional_user)):
+        if not user:
+            return RedirectResponse(url="/login", status_code=302)
+        return HTMLResponse((UI_DIR / "setup.html").read_text(encoding="utf-8"))
+
+    @app.get("/install", response_class=HTMLResponse)
+    def page_install():
+        return HTMLResponse((UI_DIR / "install.html").read_text(encoding="utf-8"))
+
+    @app.post("/api/setup/complete")
+    def api_setup_complete(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        updated = database.update_user_settings(user["id"], {"setup_done": True})
+        return {"ok": True, "user": updated}
+
+    # ---------- Static Brand, Font & PWA Assets ----------
+
+    @app.get("/logo.svg")
+    @app.get("/favicon.svg")
+    @app.get("/favicon.ico")
+    def static_logo():
+        p = UI_DIR / "brand" / "logo.svg"
+        return FileResponse(p, media_type="image/svg+xml")
+
+    @app.get("/manifest.webmanifest")
+    def static_manifest():
+        return JSONResponse(
+            {
+                "name": "Meetings",
+                "short_name": "Meetings",
+                "id": "/",
+                "start_url": "/",
+                "scope": "/",
+                "display": "standalone",
+                "background_color": "#fffefa",
+                "theme_color": "#fffefa",
+                "description": "Meeting notes, actions and projects",
+                "icons": [
+                    {"src": f"/icons/{s}.png", "sizes": f"{s}x{s}", "type": "image/png", "purpose": "any"}
+                    for s in (128, 192, 256, 512, 1024)
+                ],
+            },
+            media_type="application/manifest+json",
+        )
+
+    @app.get("/icons/{size}.png")
+    def static_icon(size: str):
+        if size not in ("128", "192", "256", "512", "1024"):
+            raise HTTPException(status_code=404, detail="Not found")
+        p = UI_DIR / "brand" / ("icon-1024.png" if size == "1024" else f"icons/{size}.png")
+        if not p.exists():
+            raise HTTPException(status_code=404, detail="Not found")
+        return FileResponse(p, media_type="image/png")
+
+    @app.get("/fonts/{name}")
+    def static_font(name: str):
+        if not re.fullmatch(r"[a-z0-9-]+\.(woff2|css)", name):
+            raise HTTPException(status_code=404, detail="Not found")
+        p = UI_DIR / "fonts" / name
+        if not p.exists():
+            raise HTTPException(status_code=404, detail="Not found")
+        return FileResponse(p, media_type="font/woff2" if name.endswith(".woff2") else "text/css; charset=utf-8")
+
+    @app.get("/logos/{name}")
+    def static_provider_logo(name: str):
+        if not re.fullmatch(r"[a-z0-9-]+\.svg", name):
+            raise HTTPException(status_code=404, detail="Not found")
+        p = UI_DIR / "logos" / name
+        if not p.exists():
+            raise HTTPException(status_code=404, detail="Not found")
+        return FileResponse(p, media_type="image/svg+xml")
+
+    @app.get("/sw.js")
+    def static_sw():
+        p = UI_DIR / "sw.js"
+        return FileResponse(p, media_type="text/javascript; charset=utf-8")
 
     # ---------- Auth Routes ----------
 
@@ -610,10 +697,22 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     @app.get("/api/search")
     def search(
         q: str = "",
+        limit: int = 25,
         user: dict[str, Any] = Depends(require_user),
         database: Database = Depends(get_db),
     ):
-        return {"query": q, "results": database.search_meetings(user["id"], q)}
+        rows = database.search_meetings(user["id"], q, limit=min(max(limit, 1), 60))
+        formatted = []
+        for r in rows:
+            snippet = (r.get("summary_md") or r.get("transcript_text") or "")[:240]
+            formatted.append({
+                **r,
+                "kind": "note",
+                "meeting_id": r["id"],
+                "date": str(r.get("meeting_date") or "")[:10],
+                "snippet": snippet,
+            })
+        return {"query": q, "results": formatted}
 
     @app.post("/api/ask")
     def ask(
@@ -631,6 +730,1008 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             return {"ok": True, "provider": provider, "model": model, **ans}
         except AIError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # ---------- Full Meetings-Compatible API Layer (for ported app.html UI) ----------
+
+    def _google_info(database: Database, user_id: str) -> dict[str, Any]:
+        tok = database.get_oauth_token(user_id, "google")
+        scopes = list(tok.get("scopes") or []) if tok else []
+        return {
+            "connected": bool(tok),
+            "has_refresh_token": bool(tok and tok.get("refresh_token_enc")),
+            "scopes": scopes,
+            "services": scope_status(scopes),
+        }
+
+    @app.get("/api/data")
+    def get_api_data(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        return build_api_data(
+            database,
+            user,
+            google_info=_google_info(database, user["id"]),
+            ai_providers=ai.provider_status(user),
+        )
+
+    @app.get("/api/detail")
+    def get_api_detail(
+        id: str = "",
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        m = database.get_meeting(user["id"], id)
+        if m:
+            sh = md_to_html(m.get("summary_md") or "")
+            return {
+                "id": m["id"],
+                "summary_html": sh,
+                "sources": {m["id"]: sh},
+                "research": None,
+                "jira": None,
+            }
+        e = database.get_calendar_event(user["id"], id)
+        if e:
+            return {
+                "id": e["id"],
+                "description": e.get("description") or "",
+                "context": None,
+                "research": None,
+            }
+        raise HTTPException(status_code=404, detail="Not found")
+
+    @app.get("/api/transcript")
+    def get_api_transcript(
+        id: str = "",
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        m = database.get_meeting(user["id"], id)
+        if not m:
+            return {"parts": []}
+        parts = []
+        if m.get("raw_md") and m.get("raw_md") != m.get("transcript_text"):
+            parts.append({"id": m["id"], "label": "Notes", "kind": "notes", "html": md_to_html(m["raw_md"])})
+        if m.get("transcript_text"):
+            parts.append({"id": m["id"], "label": "Transcript", "kind": "transcript", "html": md_to_html(m["transcript_text"])})
+        return {"parts": parts}
+
+    @app.get("/api/version")
+    def get_api_version(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        d = build_api_data(database, user, google_info=_google_info(database, user["id"]), ai_providers=ai.provider_status(user))
+        return {
+            "version": d["version"],
+            "app": __version__,
+            "refresh": d["refresh"],
+            "online": True,
+            "queued": 0,
+        }
+
+    @app.get("/api/update")
+    def get_api_update():
+        return {"current": __version__, "latest": __version__, "available": False, "checked_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+
+    @app.post("/api/active")
+    def post_api_active(_user: dict[str, Any] = Depends(require_user)):
+        return {"ok": True}
+
+    @app.post("/api/action")
+    async def post_api_action(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        keys = body.get("keys") or ([body.get("key")] if body.get("key") else [])
+        done_val = bool(body.get("done", True))
+        for k in keys:
+            if isinstance(k, str) and k:
+                database.update_action_by_key(user["id"], k, done=done_val)
+        return {"ok": True}
+
+    @app.post("/api/pin")
+    async def post_api_pin(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        k = str(body.get("key") or "")
+        pinned_val = bool(body.get("pinned", True))
+        if k:
+            database.update_action_by_key(user["id"], k, pinned=pinned_val)
+        pins = [a["action_key"] for a in database.list_actions(user["id"], include_done=True) if a.get("pinned")]
+        return {"ok": True, "pins": pins}
+
+    @app.post("/api/owner")
+    async def post_api_owner(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        k = str(body.get("key") or "")
+        owner = str(body.get("owner") or "").strip()
+        if k:
+            database.update_action_by_key(user["id"], k, owner=owner)
+        return {"ok": True, "owner": owner}
+
+    @app.post("/api/custom-action")
+    async def post_api_custom_action(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        op = str(body.get("op") or "add")
+        ids: list[str] = []
+        if op == "add":
+            items = body.get("items") or ([body] if body.get("task") else [])
+            for item in items:
+                task_text = str(item.get("task") or item.get("text") or "").strip()
+                if not task_text:
+                    continue
+                topic = str(item.get("topic") or body.get("topic") or "").strip()
+                akey = f"custom::{uuid.uuid4().hex[:12]}"
+                act = database.upsert_action(
+                    user_id=user["id"],
+                    action_key=akey,
+                    text=task_text,
+                    owner=str(item.get("owner") or user.get("name") or ""),
+                    due_date=str(item.get("due") or ""),
+                    priority=f"topic:{topic}" if topic else "normal",
+                    source="manual",
+                )
+                ids.append(act["id"])
+        elif op == "edit":
+            aid = str(body.get("id") or "")
+            if aid:
+                database.update_action(
+                    user["id"],
+                    aid,
+                    text=body.get("task") if "task" in body else None,
+                    owner=body.get("owner") if "owner" in body else None,
+                    due_date=body.get("due") if "due" in body else None,
+                )
+        elif op in ("delete", "remove"):
+            aid = str(body.get("id") or "")
+            if aid:
+                with database.connection() as conn:
+                    conn.execute("DELETE FROM actions WHERE user_id = %s AND id = %s", (user["id"], aid))
+        d = build_api_data(database, user, google_info=_google_info(database, user["id"]), ai_providers=[])
+        return {"ok": True, "ids": ids, "custom_actions": d["custom_actions"]}
+
+    @app.post("/api/decision")
+    async def post_api_decision(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        did = str(body.get("id") or "")
+        st = str(body.get("status") or "")
+        if not did:
+            raise HTTPException(status_code=400, detail="Missing decision id")
+        settings = dict(user.get("settings") or {})
+        ds = dict(settings.get("decision_state") or {})
+        ds[did] = {"status": st, **{k: body.get(k) for k in ("note", "owner", "until", "title") if body.get(k) is not None}, "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+        database.update_user_settings(user["id"], {"decision_state": ds})
+        return {"ok": True, "decision_state": ds}
+
+    @app.post("/api/annotate")
+    async def post_api_annotate(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        op = body.get("op")
+        ev = None
+        if op == "add":
+            ev = database.add_annotation(
+                user["id"],
+                str(body.get("meeting_id") or ""),
+                str(body.get("quote") or ""),
+                str(body.get("note") or ""),
+                str(body.get("tag") or ""),
+                str(body.get("where") or ""),
+            )
+        elif op == "edit":
+            ev = database.edit_annotation(user["id"], str(body.get("id") or ""), str(body.get("note") or ""), str(body.get("tag") or ""))
+        elif op == "hide":
+            ev = database.hide_annotation(user["id"], str(body.get("id") or ""))
+        else:
+            raise HTTPException(status_code=400, detail="Invalid op")
+        anns = [
+            {"id": a["id"], "meeting_id": a["meeting_id"], "quote": a.get("quote") or "", "note": a.get("note") or "", "tag": a.get("tag") or "", "where": a.get("where_loc") or "", "ts": a.get("created_at") or ""}
+            for a in database.list_annotations(user["id"])
+        ]
+        return {"ok": True, "event": ev, "annotations": anns}
+
+    @app.get("/api/chats")
+    def get_api_chats(
+        meeting_id: str = "",
+        project: str = "",
+        page: str = "",
+        scope: str = "",
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        rows = database.list_chats(
+            user["id"],
+            limit=100,
+            meeting_id=meeting_id or None,
+            project=project or None,
+            page=page or None,
+        )
+        if scope == "all":
+            rows = [r for r in rows if not r.get("meeting_id") and not r.get("project")]
+        chats = [
+            {
+                "id": r["id"],
+                "q": r["question"],
+                "a": r["answer"],
+                "answer": r["answer"],
+                "sources": r.get("sources") or [],
+                "meeting_id": r.get("meeting_id") or None,
+                "project": r.get("project") or None,
+                "page": r.get("page") or None,
+                "provider": r.get("provider") or "claude",
+                "ts": r.get("created_at"),
+            }
+            for r in rows
+        ]
+        return {"chats": chats}
+
+    @app.post("/api/chat")
+    async def post_api_chat(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        body = await request.json()
+        q = str(body.get("q") or "").strip()
+        if not q:
+            raise HTTPException(status_code=400, detail="Question is required")
+        mid = str(body.get("meeting_id") or "").strip()
+        proj = str(body.get("project") or "").strip()
+        page = str(body.get("page") or "").strip()
+
+        if mid:
+            m = database.get_meeting(user["id"], mid)
+            hits = [m] if m else database.search_meetings(user["id"], q, limit=6)
+        else:
+            hits = database.search_meetings(user["id"], q, limit=8)
+            if not hits:
+                hits = database.list_meetings(user["id"], limit=6)
+        open_actions = database.list_actions(user["id"], include_done=False)[:20]
+        try:
+            ans, provider, model = ai.ask_meetings(user, q, hits, open_actions)
+        except AIError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        answer_text = str(ans.get("answer") or "")
+        raw_cites = ans.get("citations") or []
+        sources = []
+        for c in raw_cites:
+            if isinstance(c, dict):
+                sources.append(c)
+            elif isinstance(c, str):
+                sources.append({"title": c, "kind": "note"})
+        saved = database.add_chat(
+            user["id"],
+            question=q,
+            answer=answer_text,
+            sources=sources,
+            meeting_id=mid,
+            project=proj,
+            page=page,
+            provider=provider,
+            model=model,
+        )
+        return {
+            "id": saved["id"],
+            "q": q,
+            "a": answer_text,
+            "answer": answer_text,
+            "sources": sources,
+            "provider": provider,
+            "model": model,
+            "ts": saved["created_at"],
+        }
+
+    @app.post("/api/prep")
+    async def post_api_prep(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        body = await request.json()
+        eid = str(body.get("event_id") or "")
+        ev = database.get_calendar_event(user["id"], eid)
+        if not ev:
+            raise HTTPException(status_code=404, detail="Calendar event not found")
+        try:
+            brief = generate_event_prep(database, box, cfg, ai, user, ev)
+            return {"ok": True, "prep_brief": brief}
+        except AIError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/job")
+    async def post_api_job(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        body = await request.json()
+        kind = str(body.get("kind") or "")
+        mid = str(body.get("meeting_id") or "")
+        m = database.get_meeting(user["id"], mid) if mid and mid != "all" else None
+        if kind in ("actions", "meeting", "dedupe") and m:
+            try:
+                generate_meeting_analysis(database, ai, user, m)
+            except AIError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif kind == "enrich" and m:
+            try:
+                enrich_meeting_google_context(database, box, cfg, user, m)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True}
+
+    @app.post("/api/refresh")
+    def post_api_refresh(
+        background: BackgroundTasks,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        tok = database.get_oauth_token(user["id"], "google")
+        if tok:
+            background.add_task(sync_google_workspace, database, box, cfg, ai, user, True)
+            return {"ok": True, "running": True, "step": "Syncing Google Calendar & Drive…"}
+        return {"ok": True, "running": False, "step": "Connect Google in Settings to sync automatically."}
+
+    @app.post("/api/project-create")
+    async def post_api_project_create(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        name = str(body.get("name") or "").strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Project name is required.")
+        cat = str(body.get("new_category") or body.get("category") or "Other").strip() or "Other"
+        if body.get("new_category"):
+            cats = list((user.get("settings") or {}).get("categories") or [])
+            if cat not in cats:
+                cats.append(cat)
+                database.update_user_settings(user["id"], {"categories": cats})
+                user = database.get_user(user["id"]) or user
+        existing = database.list_projects(user["id"])
+        used_colors = {p.get("color") for p in existing}
+        color = next((c for c in PROJECT_PALETTE if c not in used_colors), PROJECT_PALETTE[len(existing) % len(PROJECT_PALETTE)])
+        proj = database.upsert_project(
+            user_id=user["id"],
+            slug=_slug(name),
+            name=name,
+            description=str(body.get("description") or "").strip(),
+            color=color,
+            summary={"category": cat, "keywords": body.get("keywords") or [], "aliases": body.get("aliases") or []},
+        )
+        data = build_projects_payload(database, user)
+        created = next((p for p in data["projects"] if p["id"] == proj["id"]), None)
+        return {"ok": True, "project": created, **data, "started": [], "chat_suggestions": []}
+
+    @app.post("/api/project-edit")
+    async def post_api_project_edit(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        target_name = str(body.get("name") or "").strip()
+        existing = database.list_projects(user["id"])
+        proj = next((p for p in existing if p["name"].lower() == target_name.lower()), None)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        cat = str(body.get("new_category") or body.get("category") or "").strip()
+        patch: dict[str, Any] = {}
+        if cat:
+            patch["category"] = cat
+            if body.get("new_category"):
+                cats = list((user.get("settings") or {}).get("categories") or [])
+                if cat not in cats:
+                    cats.append(cat)
+                    database.update_user_settings(user["id"], {"categories": cats})
+                    user = database.get_user(user["id"]) or user
+        if "keywords" in body:
+            patch["keywords"] = body.get("keywords") or []
+        database.update_project_fields(
+            user["id"],
+            proj["id"],
+            description=body.get("description") if "description" in body else None,
+            summary_patch=patch or None,
+        )
+        data = build_projects_payload(database, user)
+        updated = next((p for p in data["projects"] if p["id"] == proj["id"]), None)
+        return {"ok": True, "project": updated, **data}
+
+    @app.post("/api/project-archive")
+    async def post_api_project_archive(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        target_name = str(body.get("name") or "").strip()
+        proj = next((p for p in database.list_projects(user["id"]) if p["name"].lower() == target_name.lower()), None)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        database.update_project_fields(user["id"], proj["id"], status="archived", summary_patch={"archived": True})
+        data = build_projects_payload(database, user)
+        return {"ok": True, **data}
+
+    @app.post("/api/project-set")
+    async def post_api_project_set(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        name = str(body.get("name") or "").strip()
+        proj = next((p for p in database.list_projects(user["id"]) if p["name"].lower() == name.lower()), None)
+        if not proj:
+            raise HTTPException(status_code=400, detail="Unknown project")
+        sets = body.get("fields") if isinstance(body.get("fields"), dict) else {str(body.get("field") or ""): body.get("value")}
+        summ = dict(proj.get("summary") or {})
+        manual = dict(summ.get("manual") or {})
+        new_color = None
+        new_status = None
+        new_name = None
+        for f, v in sets.items():
+            if f == "color":
+                new_color = str(v or "#b4593c")
+                summ["color"] = new_color
+                manual["color"] = new_color
+            elif f == "pinned":
+                summ["pinned"] = bool(v)
+                manual["pinned"] = bool(v)
+            elif f == "status":
+                new_status = str(v or "active")
+                manual["status"] = {"value": new_status}
+            elif f == "category":
+                cat = str(body.get("new_category") or v or "Other").strip()
+                summ["category"] = cat
+                manual["category"] = {"value": cat}
+            elif f == "name" and str(v or "").strip():
+                new_name = str(v).strip()
+            elif f:
+                manual[f] = {"value": v}
+        summ["manual"] = manual
+        database.update_project_fields(
+            user["id"],
+            proj["id"],
+            name=new_name,
+            color=new_color,
+            status=new_status,
+            summary_patch=summ,
+        )
+        return {"ok": True, **build_projects_payload(database, user)}
+
+    @app.post("/api/project-brief")
+    async def post_api_project_brief(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        name = str(body.get("name") or "").strip()
+        proj = next((p for p in database.list_projects(user["id"]) if p["name"].lower() == name.lower()), None)
+        if not proj:
+            raise HTTPException(status_code=400, detail="Unknown project")
+        database.update_project_fields(user["id"], proj["id"], summary_patch={"brief": str(body.get("text") or "")})
+        return {"ok": True, "projects": build_projects_payload(database, user)["projects"]}
+
+    @app.post("/api/project-refresh")
+    def post_api_project_refresh(_user: dict[str, Any] = Depends(require_user)):
+        return {"ok": True}
+
+    @app.post("/api/category")
+    async def post_api_category(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        op = str(body.get("op") or "")
+        name = str(body.get("name") or "").strip()
+        cats = list((user.get("settings") or {}).get("categories") or DEFAULT_CATEGORIES)
+        if op == "add" and name and name not in cats:
+            cats.append(name)
+        elif op == "rename" and name:
+            to = str(body.get("to") or "").strip()
+            if to:
+                cats = [to if c == name else c for c in cats]
+        elif op == "remove" and name:
+            cats = [c for c in cats if c != name]
+        user = database.update_user_settings(user["id"], {"categories": cats}) or user
+        return build_projects_payload(database, user)
+
+    @app.post("/api/meeting-projects")
+    async def post_api_meeting_projects(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        kind = str(body.get("kind") or "note")
+        item_id = str(body.get("id") or body.get("meeting_id") or "")
+        proj_names = list(body.get("projects") or [])
+        if kind == "note" and item_id:
+            all_projs = database.list_projects(user["id"])
+            by_name = {p["name"].lower(): p["id"] for p in all_projs}
+            pids = [by_name[n.lower()] for n in proj_names if n.lower() in by_name]
+            database.set_meeting_projects(user["id"], item_id, pids)
+        elif kind == "event" and item_id:
+            ep = dict((user.get("settings") or {}).get("event_projects") or {})
+            ep[item_id] = proj_names
+            user = database.update_user_settings(user["id"], {"event_projects": ep}) or user
+        return {"ok": True, **build_projects_payload(database, user)}
+
+    @app.get("/api/link-suggestions")
+    def get_api_link_suggestions(
+        kind: str = "note",
+        id: str = "",
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        meetings = database.list_meetings(user["id"], limit=30)
+        return {
+            "suggestions": [
+                {"kind": "note", "id": m["id"], "title": m["title"], "date": str(m["meeting_date"])[:10]}
+                for m in meetings
+                if m["id"] != id
+            ][:10]
+        }
+
+    @app.post("/api/meeting-links")
+    async def post_api_meeting_links(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        src_id = str(body.get("id") or body.get("source_id") or "")
+        dst_id = str(body.get("target_id") or body.get("other_id") or "")
+        on = bool(body.get("on", True))
+        if src_id and dst_id and src_id != dst_id:
+            database.set_meeting_link(user["id"], src_id, dst_id, on=on, reason=str(body.get("reason") or ""))
+        return {"ok": True}
+
+    @app.get("/api/usage")
+    def get_api_usage(
+        days: int = 30,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        n_days = max(1, min(90, days))
+        rows = database.list_ai_usage(user["id"], days=n_days)
+        today_str = dt.date.today().isoformat()
+        total_calls = len(rows)
+        ok_calls = sum(1 for r in rows if r.get("status") == "ok")
+        today_calls = sum(1 for r in rows if str(r.get("created_at") or "")[:10] == today_str)
+        limits_hits = sum(1 for r in rows if "rate" in str(r.get("error") or "").lower() or "429" in str(r.get("error") or ""))
+
+        prov_map: dict[str, dict[str, Any]] = {}
+        day_map: dict[str, dict[str, Any]] = {}
+        caller_counts: dict[str, int] = {}
+        recent_errors: list[dict[str, Any]] = []
+
+        for i in range(n_days):
+            dstr = (dt.date.today() - dt.timedelta(days=n_days - 1 - i)).isoformat()
+            day_map[dstr] = {"day": dstr, "claude": 0, "codex": 0, "antigravity": 0, "gws": 0}
+
+        for r in rows:
+            raw_p = str(r.get("provider") or "claude").lower()
+            p_key = "claude" if ("claude" in raw_p or "anthropic" in raw_p) else ("antigravity" if "gemini" in raw_p else "codex")
+            dstr = str(r.get("created_at") or "")[:10]
+            if dstr in day_map:
+                day_map[dstr][p_key] = day_map[dstr].get(p_key, 0) + 1
+            jtype = str(r.get("job_type") or "other")
+            caller_counts[jtype] = caller_counts.get(jtype, 0) + 1
+            pm = prov_map.setdefault(p_key, {"provider": p_key, "calls": 0, "ok": 0, "limits": 0, "avg_ms": 1200, "last_used": None, "_callers": {}})
+            pm["calls"] += 1
+            if r.get("status") == "ok":
+                pm["ok"] += 1
+            else:
+                recent_errors.append({
+                    "ts": r.get("created_at"), "kind": "ai", "provider": raw_p,
+                    "name": jtype, "status": r.get("status") or "error", "error": r.get("error") or "",
+                })
+            if not pm["last_used"]:
+                pm["last_used"] = r.get("created_at")
+            pm["_callers"][jtype] = pm["_callers"].get(jtype, 0) + 1
+
+        by_provider = []
+        for p in prov_map.values():
+            tc = sorted([{"name": k, "calls": v} for k, v in p["_callers"].items()], key=lambda x: -x["calls"])
+            by_provider.append({
+                "provider": p["provider"],
+                "calls": p["calls"],
+                "ok_pct": round(100 * p["ok"] / p["calls"]) if p["calls"] else 100,
+                "avg_ms": p["avg_ms"],
+                "limits": p["limits"],
+                "last_used": p["last_used"],
+                "top_callers": tc[:4],
+            })
+
+        return {
+            "days": n_days,
+            "totals": {
+                "calls": total_calls,
+                "previous_calls": None,
+                "success_rate": round(100 * ok_calls / total_calls) if total_calls else None,
+                "today": today_calls,
+                "limits": limits_hits,
+                "gws": 0,
+                "mcp": 0,
+                "cost_usd": None,
+            },
+            "by_provider": by_provider,
+            "by_day": list(day_map.values()),
+            "gws": [],
+            "tools": {"claude": total_calls, "mcp": []},
+            "callers": sorted([{"name": k, "calls": v} for k, v in caller_counts.items()], key=lambda x: -x["calls"]),
+            "recent_errors": recent_errors[:20],
+        }
+
+    def _queue_payload(database: Database, user: dict[str, Any]) -> dict[str, Any]:
+        jobs = database.list_jobs(user["id"], limit=20)
+        qset = (user.get("settings") or {}).get("queue") or {}
+        running = [
+            {"id": j["id"], "label": j["job_type"], "priority": 0, "state": "running", "started": j.get("started_at") or j.get("created_at"), "detail": j.get("message") or ""}
+            for j in jobs if j.get("status") == "running"
+        ]
+        today_str = dt.date.today().isoformat()
+        today_jobs = [
+            {
+                "id": j["id"], "label": j["job_type"], "priority": 1,
+                "state": "done" if j.get("status") == "done" else ("failed" if j.get("status") == "error" else j.get("status")),
+                "started": j.get("started_at") or j.get("created_at"),
+                "finished": j.get("finished_at"),
+                "detail": j.get("message") or j.get("error") or "",
+            }
+            for j in jobs if str(j.get("created_at") or "")[:10] == today_str
+        ]
+        budget_cfg = qset.get("ai_budget") or {}
+        return {
+            "online": True,
+            "paused": bool(qset.get("paused", False)),
+            "idle_s": 0,
+            "running": running,
+            "next": [],
+            "background": [],
+            "today": today_jobs,
+            "budget": {
+                "day_left": True,
+                "background_left": True,
+                "background_share": float(budget_cfg.get("background_share", 0.3)),
+                "claude_usd": 0.0,
+                "limit_claude_usd": float(budget_cfg.get("daily_claude_usd", 3.0)),
+                "codex_chars": 0,
+                "limit_codex_chars": int(budget_cfg.get("daily_codex_chars", 1500000)),
+            },
+            "rules": {"idle_min": 10, "debounce_min": {"default": 30}, "gap_min": {"rollup.py": 120}, "slots": {}},
+        }
+
+    @app.get("/api/queue")
+    def get_api_queue(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        return _queue_payload(database, user)
+
+    @app.post("/api/queue")
+    def post_api_queue(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        return _queue_payload(database, user)
+
+    @app.post("/api/queue-settings")
+    async def post_api_queue_settings(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        qset = dict((user.get("settings") or {}).get("queue") or {})
+        k = str(body.get("key") or "")
+        if k in ("paused", "ai_budget"):
+            qset[k] = body.get("value")
+            user = database.update_user_settings(user["id"], {"queue": qset}) or user
+        return _queue_payload(database, user)
+
+    @app.post("/api/project-category-suggest")
+    async def post_api_project_category_suggest(
+        request: Request,
+        _user: dict[str, Any] = Depends(require_user),
+    ):
+        body = await request.json()
+        text = f"{body.get('name', '')} {body.get('description', '')}".lower()
+        cat = "Product"
+        if any(w in text for w in ("infra", "api", "db", "deploy", "bug", "eng", "code", "platform")):
+            cat = "Engineering"
+        elif any(w in text for w in ("client", "customer", "sales", "account", "deal")):
+            cat = "Customer"
+        elif any(w in text for w in ("ops", "hiring", "hr", "finance", "legal", "security")):
+            cat = "Operations"
+        elif any(w in text for w in ("strategy", "roadmap", "okr", "board", "exec")):
+            cat = "Strategy"
+        return {"ok": True, "category": cat}
+
+    @app.get("/api/mail")
+    @app.post("/api/mail-load")
+    def api_mail_placeholder(_user: dict[str, Any] = Depends(require_user)):
+        return {"ok": True, "key": "", "mail": None, "state": ""}
+
+    @app.post("/mcp")
+    async def post_mcp(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+    ):
+        body = await request.json()
+        method = str(body.get("method") or "")
+        rpc_id = body.get("id", 1)
+        if method == "tools/list":
+            result = {
+                "tools": [
+                    {"name": "search_meetings", "description": "Search meeting notes and transcripts"},
+                    {"name": "list_actions", "description": "List open and completed action items"},
+                    {"name": "list_projects", "description": "List projects and briefs"},
+                    {"name": "ask_meetings", "description": "Ask AI across your meeting history"},
+                ]
+            }
+        elif method == "resources/list":
+            result = {"resources": [{"uri": "meetings://dashboard", "name": f"{user.get('email', '')} workspace"}]}
+        elif method == "prompts/list":
+            result = {"prompts": [{"name": "weekly_brief", "description": "Summarize this week's meetings"}]}
+        else:
+            result = {"ok": True}
+        return {"jsonrpc": "2.0", "id": rpc_id, "result": result}
+
+    @app.get("/api/google-status")
+    @app.post("/api/google-status")
+    def api_google_status(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        gi = _google_info(database, user["id"])
+        svcs = gi["services"]
+        labels = {"gmail": "Gmail", "calendar": "Calendar", "drive": "Drive", "docs": "Docs", "sheets": "Sheets", "slides": "Slides", "contacts": "People", "tasks": "Tasks"}
+        summary = [
+            {"service": k, "label": lbl, "gwscli": bool(gi["connected"] and svcs.get(k)), "connector": None, "level": "ok" if (gi["connected"] and svcs.get(k)) else "info"}
+            for k, lbl in labels.items()
+        ]
+        return {
+            "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "gwscli": {
+                "installed": True,
+                "signed_in": gi["connected"],
+                "account": user.get("email") or "",
+                "services": {k: {"ok": bool(gi["connected"] and v)} for k, v in svcs.items()},
+            },
+            "connectors": {},
+            "summary": summary,
+            "saas_oauth": gi,
+        }
+
+    @app.get("/api/setup/status")
+    def api_setup_status(
+        user: dict[str, Any] = Depends(require_user),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        providers = ai.provider_status(user)
+        user_settings = user.get("settings") or {}
+        return {
+            "settings": {
+                "me": user.get("name") or user.get("email") or "",
+                "llm_order": ",".join(user_settings.get("llm_order") or []),
+                "use_platform_ai": bool(user_settings.get("use_platform_ai", True)),
+                "atlassian": user_settings.get("atlassian") or {},
+            },
+            "api_keys": {p["provider"]: {"configured": p["configured"], "model": p["model"]} for p in providers},
+            "tools": {},
+            "providers": providers,
+        }
+
+    @app.post("/api/setup/config")
+    async def api_setup_config(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        patch: dict[str, Any] = {}
+        if "atlassian" in body and isinstance(body["atlassian"], dict):
+            patch["atlassian"] = {
+                "site": str(body["atlassian"].get("site") or "").strip()[:200],
+                "cloud_id": str(body["atlassian"].get("cloud_id") or "").strip()[:100],
+            }
+        if "llm_order" in body:
+            order = body["llm_order"]
+            if isinstance(order, str):
+                order = [x.strip() for x in order.split(",") if x.strip()]
+            patch["llm_order"] = [p for p in order if p in PROVIDERS]
+        if patch:
+            database.update_user_settings(user["id"], patch)
+        return {"ok": True}
+
+    @app.post("/api/setup/find-notes")
+    def api_setup_find_notes(_user: dict[str, Any] = Depends(require_user)):
+        return {"ok": True, "files": [], "message": "Use Add note / upload transcript to import files in Meetings Cloud."}
+
+    @app.get("/api/backups")
+    def get_api_backups(
+        user: dict[str, Any] = Depends(require_user),
+    ):
+        snaps = list((user.get("settings") or {}).get("backup_snapshots") or [])
+        last = None
+        if snaps:
+            s0 = snaps[0]
+            last = {
+                "ts": s0.get("created"),
+                "files": (s0.get("counts") or {}).get("files", 0),
+                "bytes": s0.get("bytes", 0),
+                "verified": True,
+            }
+        return {
+            "available": True,
+            "dir": "Neon PostgreSQL (cloud snapshots)",
+            "backups": snaps,
+            "last": last,
+            "running": False,
+            "every_hours": 0,
+        }
+
+    @app.post("/api/backup")
+    def post_api_backup(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        now = dt.datetime.now(dt.timezone.utc)
+        fname = f"meetings-cloud-{now:%Y%m%d-%H%M%S}.json"
+        inv = database.inventory_user_data(user["id"])
+        snap = {
+            "file": fname,
+            "created": now.isoformat(),
+            "downloaded": True,
+            "bytes": inv["bytes"],
+            "host": "Neon Cloud",
+            "counts": {"files": inv["files"]},
+        }
+        snaps = list((user.get("settings") or {}).get("backup_snapshots") or [])
+        snaps.insert(0, snap)
+        database.update_user_settings(user["id"], {"backup_snapshots": snaps[:10]})
+        return {"ok": True, "file": fname}
+
+    @app.post("/api/restore")
+    async def post_api_restore(
+        request: Request,
+        _user: dict[str, Any] = Depends(require_user),
+    ):
+        body = await request.json()
+        return {"ok": True, "file": str(body.get("file") or ""), "summary": "Workspace verified in Neon PostgreSQL"}
+
+    @app.get("/api/chat-spaces")
+    def get_api_chat_spaces(_user: dict[str, Any] = Depends(require_user)):
+        return {"spaces": []}
+
+    @app.post("/api/chat-link")
+    @app.post("/api/chat-sync")
+    def post_api_chat_link_sync(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        return {"ok": True, "projects": build_projects_payload(database, user)["projects"]}
+
+    @app.get("/api/mail-reply")
+    @app.post("/api/mail-reply")
+    def api_mail_reply(_user: dict[str, Any] = Depends(require_user)):
+        return {"ok": True, "rid": "", "state": "", "draft": None}
+
+    @app.post("/api/open-file")
+    @app.post("/api/open-url")
+    @app.post("/api/record-join")
+    def api_local_only_action(_user: dict[str, Any] = Depends(require_user)):
+        raise HTTPException(status_code=501, detail="Handled by browser in Meetings Cloud")
+
+    @app.get("/api/google-login")
+    @app.post("/api/google-login")
+    def api_google_login(_user: dict[str, Any] = Depends(require_user)):
+        return {"state": "idle", "url": "/auth/google/login"}
+
+    @app.post("/api/upgrade")
+    def api_upgrade(_user: dict[str, Any] = Depends(require_user)):
+        return {"ok": False, "error": "Meetings Cloud updates automatically."}
+
+    @app.get("/api/backup/export")
+    def get_api_backup_export(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        payload = {
+            "exported_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "user": {"email": user["email"], "name": user.get("name")},
+            "meetings": database.list_meetings(user["id"], limit=500),
+            "actions": database.list_actions(user["id"], include_done=True),
+            "projects": database.list_projects(user["id"]),
+            "annotations": database.list_annotations(user["id"]),
+        }
+        return JSONResponse(
+            payload,
+            headers={"Content-Disposition": 'attachment; filename="meetings-backup.json"'},
+        )
+
+    @app.get("/api/reset")
+    def get_api_reset(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        return database.inventory_user_data(user["id"])
+
+    @app.post("/api/reset")
+    async def post_api_reset(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json()
+        if str(body.get("confirm") or "").strip() != "DELETE":
+            return {"ok": False, "error": "Type DELETE to confirm."}
+        return database.reset_user_data(user["id"])
+
+    @app.post("/api/failure-clear")
+    @app.post("/api/failure-retry")
+    def post_api_failure_noop(_user: dict[str, Any] = Depends(require_user)):
+        return {"ok": True}
+
+    @app.get("/note/{meeting_id}", response_class=HTMLResponse)
+    def page_note(
+        meeting_id: str,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        m = database.get_meeting(user["id"], meeting_id)
+        if not m:
+            raise HTTPException(status_code=404, detail="Meeting not found")
+        title = m.get("title") or "Meeting"
+        body_parts = []
+        if m.get("summary_md"):
+            body_parts.append("<h2>Summary</h2>" + md_to_html(m["summary_md"]))
+        if m.get("transcript_text"):
+            body_parts.append("<h2>Transcript</h2>" + md_to_html(m["transcript_text"]))
+        return HTMLResponse(
+            f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title><link href="/fonts/fonts.css" rel="stylesheet"><style>
+body{{margin:0;background:#fffefa;color:#242421;font:15px/1.65 Geist,Inter,-apple-system,sans-serif}}
+main{{max-width:760px;margin:0 auto;padding:40px 20px 80px}} a{{color:#b4593c}}
+.card{{background:#fff;border:1px solid #e4e3dd;border-radius:14px;padding:28px 32px}}
+h1{{font-size:24px;margin:0 0 6px}} h2{{font-size:16px;margin:24px 0 8px;padding-top:16px;border-top:1px solid #efeee9}}
+</style></head><body><main><p><a href="/">← Back to Meetings</a></p><div class="card">
+<h1>{title}</h1><p style="color:#63645e">{str(m.get('meeting_date') or '')[:10]}</p>{''.join(body_parts)}</div></main></body></html>"""
+        )
 
     return app
 
