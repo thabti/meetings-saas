@@ -138,3 +138,82 @@ def test_live_neon_zero_plaintext_ciphertext_proof():
         with db.connection() as conn:
             conn.execute("DELETE FROM users WHERE email = %s", (email,))
         db.close()
+
+
+@pytest.mark.skipif(not NEON_URL, reason="DATABASE_URL not set")
+def test_live_neon_strict_zero_trust_423_and_ai_key_encryption():
+    """Proves Strict Zero-Trust:
+    - Enabling client-wrapped PBKDF2 envelope deletes the vault cookie.
+    - Valid session cookie WITHOUT X-Vault-Key returns 423 Locked (stolen cookie is useless!).
+    - Wrong X-Vault-Key returns 423 Locked.
+    - Valid X-Vault-Key unlocks data and encrypts BYOK Claude tokens with the user's DEK (not server key!).
+    - Strict security headers are present on responses.
+    """
+    import base64
+    db = Database(NEON_URL)
+    cfg = Settings(
+        database_url=NEON_URL,
+        app_base_url="http://localhost:8080",
+        session_secret="zt-strict-session-secret",
+        encryption_key="zt-strict-server-key",
+        allow_dev_login=True,
+    )
+    app = create_app(settings=cfg, db=db)
+    email = f"zt-strict-{uuid.uuid4().hex[:8]}@test.local"
+
+    try:
+        with TestClient(app) as client:
+            assert client.post("/auth/dev-login", json={"email": email, "name": "Zero Trust User"}).status_code == 200
+
+            # Client generates 256-bit DEK locally and sends ONLY wrapped envelope + X-Vault-Key
+            dek = generate_dek()
+            dek_b64 = base64.urlsafe_b64encode(dek).decode("ascii").rstrip("=")
+            fp = UserVault(dek, "dummy").fingerprint
+
+            r_env = client.post(
+                "/api/vault/envelope",
+                headers={"X-Vault-Key": dek_b64},
+                json={
+                    "wrapped_dek": "client-wrapped-ciphertext-b64",
+                    "salt_b64": "client-salt-b64",
+                    "iv_b64": "client-iv-b64",
+                    "iterations": 600000,
+                    "fingerprint": fp,
+                },
+            )
+            assert r_env.status_code == 200
+            assert r_env.json()["strict_zero_trust"] is True
+            assert "meetings_vault" not in client.cookies
+            assert r_env.headers.get("x-frame-options") == "DENY"
+            assert r_env.headers.get("x-content-type-options") == "nosniff"
+            assert r_env.headers.get("referrer-policy") == "no-referrer"
+
+            # Without X-Vault-Key: HARD BLOCKED with 423 Locked!
+            r_locked = client.get("/api/dashboard")
+            assert r_locked.status_code == 423
+            assert r_locked.json()["vault_locked"] is True
+
+            # With WRONG X-Vault-Key: HARD BLOCKED with 423 Locked!
+            wrong_b64 = base64.urlsafe_b64encode(generate_dek()).decode("ascii").rstrip("=")
+            assert client.get("/api/dashboard", headers={"X-Vault-Key": wrong_b64}).status_code == 423
+
+            # With VALID X-Vault-Key: unlocked! Save a Claude token and verify it is encrypted under user DEK (zk:v1:)
+            r_ok = client.get("/api/dashboard", headers={"X-Vault-Key": dek_b64})
+            assert r_ok.status_code == 200
+            r_cred = client.post(
+                "/api/ai/credentials",
+                headers={"X-Vault-Key": dek_b64},
+                json={"provider": "claude_token", "secret": "sk-ant-oat01-zero-trust-secret-8888", "model": "claude-opus-5-5"},
+            )
+            assert r_cred.status_code == 200
+            uid = r_ok.json()["user"]["id"]
+
+            with db.connection() as conn:
+                row = conn.execute("SELECT secret_enc FROM ai_credentials WHERE user_id = %s AND provider = 'claude_token'", (uid,)).fetchone()
+            assert row is not None
+            assert is_encrypted_str(row["secret_enc"])
+            assert "zero-trust-secret" not in row["secret_enc"]
+    finally:
+        with db.connection() as conn:
+            conn.execute("DELETE FROM users WHERE email = %s", (email,))
+        db.close()

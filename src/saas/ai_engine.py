@@ -15,6 +15,7 @@ import httpx
 from saas.config import Settings
 from saas.crypto import SecretBox, mask_secret
 from saas.db import Database
+from saas.vault import get_current_vault, is_encrypted_str
 
 
 PROVIDERS: dict[str, dict[str, Any]] = {
@@ -175,13 +176,23 @@ class AIEngine:
         self.box = box
         self.settings = settings
 
+    def _decrypt_cred(self, user_id: str, provider: str, secret_enc: str | None) -> str | None:
+        if not secret_enc:
+            return None
+        if is_encrypted_str(secret_enc):
+            v = get_current_vault()
+            if v and v.user_id == str(user_id):
+                return v.decrypt_str("ai_credentials", provider, secret_enc)
+            return None
+        return self.box.decrypt(secret_enc)
+
     def provider_status(self, user: dict[str, Any]) -> list[dict[str, Any]]:
         """Safe status of every provider for the Settings / Onboarding UI (never exposes raw secrets)."""
         saved = {row["provider"]: row for row in self.db.list_ai_credentials(user["id"])}
         out: list[dict[str, Any]] = []
         for pid, meta in PROVIDERS.items():
             row = saved.get(pid)
-            user_secret = self.box.decrypt(row["secret_enc"]) if row else None
+            user_secret = self._decrypt_cred(user["id"], pid, row["secret_enc"]) if row else None
             plat_secret = self.settings.platform_key(pid)
             source = "user" if user_secret else ("platform" if plat_secret else "")
             out.append({
@@ -218,7 +229,7 @@ class AIEngine:
         for pid in order:
             row = saved.get(pid)
             if row:
-                sec = self.box.decrypt(row["secret_enc"])
+                sec = self._decrypt_cred(user["id"], pid, row["secret_enc"])
                 if sec:
                     model = row.get("model") or PROVIDERS[pid]["default_model"]
                     candidates.append((pid, sec, model, "user"))

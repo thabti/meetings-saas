@@ -152,21 +152,73 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
 
     @app.middleware("http")
     async def zero_knowledge_vault_middleware(request: Request, call_next):
-        """Statelessly unwrap the user's 256-bit DEK from their HttpOnly cookie into RAM for this request only."""
+        """Zero-Trust Vault middleware:
+        1. Prefers ephemeral browser-held `X-Vault-Key` header (never stored in cookies or DB).
+        2. Falls back to `meetings_vault` cookie ONLY when the user has NOT enabled strict Zero-Trust mode.
+        3. Enforces 423 Locked on data endpoints if user enabled Zero-Trust passphrase and key is absent.
+        4. Attaches strict Zero-Trust HTTP security headers on every response.
+        """
         database = state_holder.get("db")
         vault = None
+        locked_423 = False
         if database is not None:
             raw_sess = request.cookies.get(cfg.session_cookie_name)
-            raw_vault = request.cookies.get(VAULT_COOKIE_NAME)
-            if raw_sess and raw_vault:
+            user = None
+            th = ""
+            if raw_sess:
                 th = hash_token(raw_sess, cfg.session_secret)
-                unsealed = unseal_dek_cookie(raw_vault, cfg.session_secret, th)
-                if unsealed:
-                    user = database.get_user_by_session_hash(th)
-                    if user:
-                        vault = UserVault(unsealed[0], user["id"], custody=unsealed[1])
-        with use_vault(vault):
-            return await call_next(request)
+                user = database.get_user_by_session_hash(th)
+            if user:
+                u_settings = user.get("settings") or {}
+                zt_env = u_settings.get("zk_vault_envelope") if isinstance(u_settings.get("zk_vault_envelope"), dict) else None
+                zt_strict = bool(zt_env and u_settings.get("zk_strict"))
+
+                # 1. Zero-Trust header: browser unwrapped DEK client-side via WebCrypto PBKDF2
+                hdr_key = (request.headers.get("x-vault-key") or "").strip()
+                if hdr_key:
+                    try:
+                        import base64 as _b64
+                        pad = "=" * (-len(hdr_key) % 4)
+                        dek = _b64.urlsafe_b64decode((hdr_key + pad).encode("ascii"))
+                        if len(dek) == 32:
+                            cand = UserVault(dek, user["id"], custody="client_webcrypto_pbkdf2")
+                            expected_fp = str((zt_env or {}).get("fingerprint") or "")
+                            if not expected_fp or cand.fingerprint == expected_fp:
+                                vault = cand
+                    except Exception:
+                        vault = None
+
+                # 2. Fallback cookie ONLY when strict Zero-Trust is not enabled
+                if vault is None and not zt_strict:
+                    raw_vault = request.cookies.get(VAULT_COOKIE_NAME)
+                    if raw_vault and th:
+                        unsealed = unseal_dek_cookie(raw_vault, cfg.session_secret, th)
+                        if unsealed:
+                            vault = UserVault(unsealed[0], user["id"], custody=unsealed[1])
+
+                # 3. Strict Zero-Trust enforcement: block data APIs if vault is locked
+                path = request.url.path
+                exempt = (
+                    path in ("/", "/login", "/setup", "/healthz", "/api/health", "/api/auth/config", "/api/vault/status", "/api/vault/envelope", "/auth/logout")
+                    or path.startswith(("/auth/", "/fonts/", "/logos/", "/icons/", "/logo.svg", "/favicon", "/sw.js", "/manifest"))
+                )
+                if zt_strict and vault is None and path.startswith("/api/") and not exempt:
+                    locked_423 = True
+
+        if locked_423:
+            resp = JSONResponse({"detail": "Zero-Trust Vault is locked. Enter your passphrase to unlock.", "vault_locked": True}, status_code=423)
+        else:
+            with use_vault(vault):
+                resp = await call_next(request)
+
+        # Strict Zero-Trust HTTP security headers
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if cfg.cookie_secure:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return resp
 
     def _run_with_vault(vault: UserVault | None, fn, *args, **kwargs):
         with use_vault(vault):
@@ -451,14 +503,85 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         database: Database = Depends(get_db),
     ):
         v = get_current_vault()
+        u_settings = user.get("settings") or {}
+        zt_env = u_settings.get("zk_vault_envelope") if isinstance(u_settings.get("zk_vault_envelope"), dict) else None
+        zt_strict = bool(zt_env and u_settings.get("zk_strict"))
         stats = database.vault_encryption_stats(user["id"])
         return {
             "active": v is not None,
+            "strict_zero_trust": zt_strict,
+            "locked": bool(zt_strict and v is None),
+            "has_envelope": bool(zt_env),
+            "envelope": zt_env,
             "algorithm": "AES-256-GCM",
-            "custody": v.custody if v else "none",
-            "fingerprint": v.fingerprint if v else "",
+            "custody": v.custody if v else ("client_webcrypto_pbkdf2" if zt_strict else "none"),
+            "fingerprint": v.fingerprint if v else str((zt_env or {}).get("fingerprint") or ""),
             "stats": stats,
         }
+
+    @app.post("/api/vault/envelope")
+    async def save_vault_envelope(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        """Store ONLY the client-side PBKDF2-wrapped DEK envelope (ciphertext + salt + iterations).
+        The server NEVER receives the user's passphrase. Also migrates existing rows if X-Vault-Key is supplied,
+        and deletes the server-side meetings_vault cookie so Zero-Trust mode is strictly enforced.
+        """
+        body = await request.json()
+        wrapped_dek = str(body.get("wrapped_dek") or "").strip()
+        salt_b64 = str(body.get("salt_b64") or "").strip()
+        iv_b64 = str(body.get("iv_b64") or "").strip()
+        fingerprint = str(body.get("fingerprint") or "").strip()[:16]
+        iterations = int(body.get("iterations") or 600000)
+        if not wrapped_dek or not salt_b64 or not iv_b64 or not fingerprint:
+            raise HTTPException(status_code=400, detail="Invalid wrapped DEK envelope")
+        if iterations < 100000:
+            raise HTTPException(status_code=400, detail="PBKDF2 iterations must be >= 100000")
+
+        envelope = {
+            "version": 1,
+            "kdf": "PBKDF2-HMAC-SHA256",
+            "iterations": iterations,
+            "salt_b64": salt_b64,
+            "iv_b64": iv_b64,
+            "wrapped_dek": wrapped_dek,
+            "fingerprint": fingerprint,
+        }
+        database.update_user_settings(user["id"], {"zk_vault_envelope": envelope, "zk_strict": True})
+
+        migrated = None
+        v = get_current_vault()
+        if v and v.fingerprint == fingerprint:
+            migrated = database.migrate_user_to_vault(user["id"])
+            # Also re-encrypt user's BYOK AI credentials under their Zero-Trust DEK!
+            for cred in database.list_ai_credentials(user["id"]):
+                sec_val = cred.get("secret_enc") or ""
+                if sec_val and not sec_val.startswith("zk:v1:"):
+                    try:
+                        plain = box.decrypt(sec_val)
+                        if plain:
+                            database.upsert_ai_credential(
+                                user_id=user["id"],
+                                provider=cred["provider"],
+                                secret_enc=v.encrypt_str("ai_credentials", cred["provider"], plain),
+                                model=cred.get("model") or "",
+                                label=cred.get("label") or "",
+                            )
+                    except Exception:
+                        pass
+
+        resp = JSONResponse({
+            "ok": True,
+            "strict_zero_trust": True,
+            "fingerprint": fingerprint,
+            "migrated": migrated,
+            "stats": database.vault_encryption_stats(user["id"]),
+        })
+        # Wipe server-issued vault cookie: Zero-Trust mode relies strictly on browser-unwrapped X-Vault-Key
+        resp.delete_cookie(VAULT_COOKIE_NAME, path="/")
+        return resp
 
     @app.post("/api/vault/migrate")
     def vault_migrate(
@@ -558,7 +681,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         err = validate_credential(body.provider, body.secret, body.model)
         if err:
             raise HTTPException(status_code=400, detail=err)
-        enc = box.encrypt(body.secret.strip())
+        v = get_current_vault()
+        enc = v.encrypt_str("ai_credentials", body.provider, body.secret.strip()) if (v and v.user_id == str(user["id"])) else box.encrypt(body.secret.strip())
         database.upsert_ai_credential(
             user_id=user["id"],
             provider=body.provider,

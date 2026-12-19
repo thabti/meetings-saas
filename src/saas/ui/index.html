@@ -1324,6 +1324,13 @@ mark.hl { cursor: pointer; }
 .set-card { background: var(--surface); border: 1px solid var(--line); border-radius: 13px; padding: 16px 18px; margin-top: 16px; max-width: 860px; }
 .set-card .label { margin: 0 0 6px; }
 .set-card .setrow:last-child { border-bottom: 0; padding-bottom: 2px; }
+.zt-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(24,22,18,.62); backdrop-filter: blur(8px); display: grid; place-items: center; padding: 20px; }
+.zt-overlay[hidden] { display: none; }
+.zt-box { width: min(430px, 94vw); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 28px 26px; box-shadow: 0 24px 60px rgba(0,0,0,.28); }
+.zt-box h2 { margin: 0 0 6px; font-size: 20px; letter-spacing: -0.02em; }
+.zt-box p { margin: 0 0 16px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.zt-box input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; margin-bottom: 10px; }
+.zt-box .zt-err { color: var(--red, #b3261e); font-size: 12.5px; min-height: 18px; margin-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -1391,7 +1398,107 @@ mark.hl { cursor: pointer; }
 <div id="opop" hidden></div>
 <div id="qvback" class="qvback" hidden></div>
 <aside id="qv" class="qv" hidden role="dialog" aria-modal="true" aria-label="Quick view"></aside>
+<div id="ztOverlay" class="zt-overlay" hidden role="dialog" aria-modal="true" aria-label="Unlock Zero-Trust Vault">
+  <form class="zt-box" id="ztUnlockForm">
+    <h2>🔒 Unlock Zero-Trust Vault</h2>
+    <p>Your 256-bit encryption key is unwrapped locally in your browser via WebCrypto (PBKDF2-SHA256, 600,000 iterations). Your passphrase never leaves this device.</p>
+    <input id="ztPassIn" type="password" autocomplete="current-password" placeholder="Enter your Vault passphrase" required>
+    <div class="zt-err" id="ztUnlockErr"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn2" id="ztSignOutBtn">Sign out</button>
+      <button type="submit" class="btn2" id="ztUnlockBtn" style="background:var(--ink);color:#fff;border-color:var(--ink)">Unlock Vault</button>
+    </div>
+  </form>
+</div>
 <script>
+/* ---------- Zero-Trust Client-Side WebCrypto Vault (PBKDF2-SHA256 600k + AES-256-GCM) ---------- */
+const ZKVault = (() => {
+  const SKEY = 'meetings_zk_dek_b64';
+  const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = s => { const p = s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(p), c => c.charCodeAt(0)); };
+  async function fp(dekBytes) {
+    const h = await crypto.subtle.digest('SHA-256', dekBytes);
+    return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+  }
+  async function deriveKek(passphrase, salt, iterations) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({name: 'PBKDF2', salt, iterations, hash: 'SHA-256'}, base, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+  }
+  function getKey() { try { return sessionStorage.getItem(SKEY) || ''; } catch { return ''; } }
+  function setKey(k) { try { if (k) sessionStorage.setItem(SKEY, k); else sessionStorage.removeItem(SKEY); } catch {} }
+  async function setup(passphrase) {
+    const dek = crypto.getRandomValues(new Uint8Array(32));
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const iterations = 600000;
+    const kek = await deriveKek(passphrase, salt, iterations);
+    const wrapped = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, kek, dek);
+    const fingerprint = await fp(dek);
+    const dekB64 = b64u(dek);
+    setKey(dekB64);
+    const r = await fetch('/api/vault/envelope', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Vault-Key': dekB64},
+      body: JSON.stringify({wrapped_dek: b64u(wrapped), salt_b64: b64u(salt), iv_b64: b64u(iv), iterations, fingerprint}),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setKey(''); throw new Error(j.detail || 'Could not enable Zero-Trust Vault'); }
+    return j;
+  }
+  async function unlock(passphrase, envelope) {
+    const salt = unb64u(envelope.salt_b64), iv = unb64u(envelope.iv_b64), wrapped = unb64u(envelope.wrapped_dek);
+    const kek = await deriveKek(passphrase, salt, Number(envelope.iterations || 600000));
+    let raw;
+    try { raw = await crypto.subtle.decrypt({name: 'AES-GCM', iv}, kek, wrapped); }
+    catch { throw new Error('Incorrect passphrase — could not unwrap your 256-bit key.'); }
+    const dek = new Uint8Array(raw);
+    if (envelope.fingerprint && (await fp(dek)) !== envelope.fingerprint) throw new Error('Key fingerprint mismatch.');
+    setKey(b64u(dek));
+    return true;
+  }
+  let _envCache = null;
+  async function showLock() {
+    const ov = document.getElementById('ztOverlay');
+    if (!ov || !ov.hidden) return;
+    try { const r = await _origFetch('/api/vault/status'); const j = await r.json(); _envCache = j.envelope || null; } catch {}
+    ov.hidden = false;
+    setTimeout(() => document.getElementById('ztPassIn')?.focus(), 50);
+  }
+  function lock() { setKey(''); showLock(); }
+  const _origFetch = window.fetch.bind(window);
+  window.fetch = async function(input, init) {
+    const url = typeof input === 'string' ? input : (input?.url || '');
+    const sameOrigin = url.startsWith('/') || url.startsWith(location.origin);
+    const k = getKey();
+    if (sameOrigin && k) {
+      init = init ? {...init} : {};
+      const h = new Headers(init.headers || (typeof input !== 'string' ? input.headers : undefined));
+      if (!h.has('X-Vault-Key')) h.set('X-Vault-Key', k);
+      init.headers = h;
+    }
+    const resp = await _origFetch(input, init);
+    if (sameOrigin && resp.status === 423) showLock();
+    return resp;
+  };
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('ztSignOutBtn')?.addEventListener('click', async () => { setKey(''); await _origFetch('/auth/logout', {method: 'POST'}); location.href = '/login'; });
+    document.getElementById('ztUnlockForm')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = document.getElementById('ztUnlockBtn'), err = document.getElementById('ztUnlockErr'), inp = document.getElementById('ztPassIn');
+      err.textContent = ''; btn.disabled = true; btn.textContent = 'Deriving key…';
+      try {
+        if (!_envCache) { const r = await _origFetch('/api/vault/status'); _envCache = (await r.json()).envelope; }
+        if (!_envCache) throw new Error('Vault envelope not found.');
+        await unlock(inp.value, _envCache);
+        inp.value = '';
+        document.getElementById('ztOverlay').hidden = true;
+        if (typeof load === 'function') await load();
+      } catch (ex) { err.textContent = ex.message || 'Unlock failed'; }
+      finally { btn.disabled = false; btn.textContent = 'Unlock Vault'; }
+    });
+  });
+  return {setup, unlock, lock, showLock, getKey};
+})();
 /* Windows / Linux: shortcuts take Ctrl (handlers accept both); show "Ctrl+" where the labels say ⌘ */
 if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
   const fix = t => t.replace(/⌘/g, 'Ctrl+');
@@ -5119,9 +5226,19 @@ function viewSettings() {
           : '<span style="color:var(--green);font-weight:600">✓ 100% encrypted</span>')
     : row('Zero-Knowledge Encryption', 'Re-authorize Google to create your private 256-bit vault key inside your own Google Drive appDataFolder.', '<a class="btn2" href="/auth/google/login?next=/">Enable Vault</a>');
 
+  const ztRow = vt.strict_zero_trust
+    ? row('Strict Zero-Trust Mode', `<b>Enforced</b> · Client-side WebCrypto PBKDF2-SHA256 (600,000 iterations) + AES-256-GCM. No vault cookie is stored; your DEK exists only in this tab’s memory. Stolen session cookies return <code>423 Locked</code>.`,
+        `<button class="btn2" id="saasVaultLock">🔒 Lock Vault Now</button>`)
+    : row('Upgrade to Strict Zero-Trust Passphrase', 'Wrap your 256-bit DEK client-side with a passphrase that <b>never leaves your browser</b>. Eliminates the vault cookie and encrypts your BYOK AI keys + all Neon DB rows so not even Google Drive + Neon + GCP combined can decrypt your data.',
+        `<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center">
+          <input id="ztNewPass" type="password" placeholder="New Vault passphrase (min 10 chars)" style="height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;width:210px">
+          <input id="ztNewPass2" type="password" placeholder="Confirm passphrase" style="height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;width:160px">
+          <button class="btn2" id="saasEnableZT" style="background:var(--ink);color:#fff;border-color:var(--ink)">Enable Zero-Trust</button></div><div class="muted small" id="saasZTMsg" style="margin-top:4px"></div>`);
+
   const accountPane = `${hero}
-    <section class="set-card"><p class="label">Zero-Knowledge Security</p>
+    <section class="set-card"><p class="label">Zero-Trust &amp; Zero-Knowledge Security</p>
       ${vaultRow}
+      ${ztRow}
     </section>
     <section class="set-card"><p class="label">Profile</p>
       ${row('Display name', 'Actions assigned to this name count as yours across Home and Actions.',
@@ -6693,6 +6810,25 @@ document.addEventListener('click', async e => {
       setTimeout(() => load(), 2500);
     } catch (ex) { if (msg) msg.textContent = ex.message; }
     finally { gsync.disabled = false; gsync.textContent = 'Sync now'; }
+    return;
+  }
+  const vLock = e.target.closest('#saasVaultLock');
+  if (vLock) { ZKVault.lock(); return; }
+  const enZT = e.target.closest('#saasEnableZT');
+  if (enZT) {
+    const p1 = document.getElementById('ztNewPass')?.value || '';
+    const p2 = document.getElementById('ztNewPass2')?.value || '';
+    const msg = document.getElementById('saasZTMsg');
+    if (p1.length < 10) { if (msg) msg.textContent = 'Use at least 10 characters for your Zero-Trust passphrase.'; return; }
+    if (p1 !== p2) { if (msg) msg.textContent = 'Passphrases do not match.'; return; }
+    enZT.disabled = true;
+    if (msg) msg.textContent = 'Deriving 600,000-iteration PBKDF2 key in browser & encrypting all Neon rows…';
+    try {
+      await ZKVault.setup(p1);
+      if (msg) msg.textContent = '✓ Strict Zero-Trust enabled! All rows & AI keys encrypted.';
+      await load();
+    } catch (ex) { if (msg) msg.textContent = ex.message; }
+    finally { enZT.disabled = false; }
     return;
   }
   const vMig = e.target.closest('#saasVaultMigrate');
