@@ -62,6 +62,14 @@ select { font-family:inherit; }
 @keyframes p { 50% { opacity:.3; } }
 .log { max-height:96px; overflow:auto; font:11px/1.45 ui-monospace,Menlo,monospace; color:var(--text2); background:var(--soft); border-radius:8px; padding:7px 9px; }
 .priv { font-size:11.5px; color:var(--muted); margin-top:8px; display:flex; align-items:center; gap:6px; }
+.evrow { display:flex; align-items:center; gap:9px; padding:8px 0; border-bottom:1px solid #efeee9; }
+.evrow:last-child { border-bottom:0; }
+.evtime { min-width:54px; font:600 11.5px/1.3 ui-monospace,Menlo,monospace; color:var(--text2); }
+.evmeta { flex:1; min-width:0; }
+.evtitle { font-weight:600; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.evsub { font-size:11px; color:var(--muted); }
+.evacts { display:flex; gap:4px; flex:none; }
+.evacts .btn { height:26px; padding:0 8px; font-size:11px; }
 </style>
 </head>
 <body>
@@ -97,7 +105,21 @@ select { font-family:inherit; }
     </div>
 
     <div class="card">
-      <p class="lbl">Smart Auto-Detection (Anarlog-style)</p>
+      <div class="bar" style="margin-bottom:6px">
+        <p class="lbl" style="margin:0">Today &amp; Upcoming Calendar</p>
+        <span class="sp"></span>
+        <button class="btn" id="refCalBtn" style="height:24px;padding:0 8px;font-size:11px">Refresh</button>
+      </div>
+      <div id="calList"><p class="sub">Sign in with Google in Sources to see your calendar meetings here.</p></div>
+    </div>
+
+    <div class="card">
+      <p class="lbl">Recent Meetings</p>
+      <div id="recentList"><p class="sub">No synced meetings yet.</p></div>
+    </div>
+
+    <div class="card">
+      <p class="lbl">Smart Auto-Detection (Validated Meeting + Mic)</p>
       <label class="f">When Zoom, Google Meet, Teams, or FaceTime starts:
         <select id="detectMode">
           <option value="notify">Notify me to start recording (Recommended)</option>
@@ -376,10 +398,63 @@ function render(data) {
   const cb = $('#callBanner');
   if (data.detectedCall) {
     cb.style.display = 'block';
-    cb.innerHTML = `<b>● ${data.detectedCall.app} detected:</b> ${data.detectedCall.title}`;
+    cb.innerHTML = `<div class="bar"><div><b>● ${data.detectedCall.app} detected:</b> ${data.detectedCall.title}${data.detectedCall.micActive ? ' · <span class="pill ok">Mic active</span>' : ''}</div><span class="sp"></span>${!REC_ACTIVE ? `<button class="btn pri" id="quickRecDetBtn" style="height:26px;font-size:11.5px">Record</button>` : ''}</div>`;
+    $('#quickRecDetBtn')?.addEventListener('click', () => startLocalRecording(data.detectedCall.title));
     if (!$('#recTitle').matches(':focus') && !REC_ACTIVE) $('#recTitle').value = data.detectedCall.title;
   } else {
     cb.style.display = 'none';
+  }
+
+  // Render Today & Upcoming Calendar list with Join / Record / Join & Record
+  const calEl = $('#calList');
+  const evs = data.calendarEvents || [];
+  if (calEl) {
+    if (!authed) {
+      calEl.innerHTML = '<p class="sub">Sign in with Google in the Sources tab to see &amp; join your calendar meetings.</p>';
+    } else if (!evs.length) {
+      calEl.innerHTML = '<p class="sub">No upcoming meetings on your calendar.</p>';
+    } else {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const nowHM = new Date().toTimeString().slice(0, 5);
+      calEl.innerHTML = evs.slice(0, 6).map((e, i) => {
+        const isToday = e.date === todayStr;
+        const isLive = isToday && !e.all_day && e.start && e.start <= nowHM && (!e.end || e.end > nowHM);
+        const dayLbl = isToday ? (isLive ? '<span class="pill ok">Live</span>' : (e.start || 'All day')) : `${e.date.slice(5)} ${e.start || ''}`;
+        const ppl = (e.people || []).length;
+        return `<div class="evrow">
+          <div class="evtime">${dayLbl}</div>
+          <div class="evmeta">
+            <div class="evtitle" title="${e.title}">${e.title}</div>
+            <div class="evsub">${e.end ? `${e.start}–${e.end}` : (e.start || 'All day')}${ppl ? ` · ${ppl} attendee${ppl === 1 ? '' : 's'}` : ''}</div>
+          </div>
+          <div class="evacts">
+            ${e.join ? `<button class="btn pri" data-joinrec="${i}" title="Open meeting link &amp; start local recording">Join &amp; Rec</button>` : ''}
+            <button class="btn" data-rec-ev="${i}" title="Start recording this meeting">Rec</button>
+          </div>
+        </div>`;
+      }).join('');
+      window._CAL_EVS = evs.slice(0, 6);
+    }
+  }
+
+  // Render Recent Meetings list
+  const recEl = $('#recentList');
+  const recMs = data.recentMeetings || [];
+  if (recEl) {
+    if (!recMs.length) {
+      recEl.innerHTML = '<p class="sub">Synced meetings will appear here.</p>';
+    } else {
+      recEl.innerHTML = recMs.slice(0, 5).map(m => `
+        <div class="evrow">
+          <div class="evtime">${(m.date || '').slice(5)}</div>
+          <div class="evmeta">
+            <div class="evtitle" title="${m.title}">${m.title}</div>
+            <div class="evsub">${m.start ? m.start + ' · ' : ''}${m.source || 'synced'}</div>
+          </div>
+          <div class="evacts"><button class="btn" data-open-mtg="${m.id}">Open</button></div>
+        </div>
+      `).join('');
+    }
   }
 
   $('#detectMode').value = CFG.detectMode || 'notify';
@@ -453,9 +528,40 @@ $('#sources').addEventListener('change', async e => {
   if (en) { CFG.sources[+en.dataset.en].enabled = en.checked; await saveCfg(); }
 });
 
+$('#refCalBtn')?.addEventListener('click', async (ev) => {
+  const b = ev.currentTarget; b.disabled = true; b.textContent = '…';
+  await window.meetingsTray.refreshCalendar();
+  b.disabled = false; b.textContent = 'Refresh';
+});
+$('#calList')?.addEventListener('click', async e => {
+  const jr = e.target.closest('[data-joinrec]');
+  if (jr) {
+    const evObj = (window._CAL_EVS || [])[+jr.dataset.joinrec];
+    if (!evObj) return;
+    if (evObj.join) await window.meetingsTray.openUrl(evObj.join);
+    $('#recTitle').value = evObj.title || '';
+    startLocalRecording(evObj.title);
+    return;
+  }
+  const re = e.target.closest('[data-rec-ev]');
+  if (re) {
+    const evObj = (window._CAL_EVS || [])[+re.dataset.recEv];
+    if (!evObj) return;
+    $('#recTitle').value = evObj.title || '';
+    startLocalRecording(evObj.title);
+  }
+});
+$('#recentList')?.addEventListener('click', e => {
+  const om = e.target.closest('[data-open-mtg]');
+  if (om && CFG?.serverUrl) {
+    window.meetingsTray.openUrl(CFG.serverUrl.replace(/\/+$/, '') + '/#note=' + encodeURIComponent(om.dataset.openMtg));
+  }
+});
+
 window.meetingsTray.onAutoRecCmd(({ action, title }) => {
   if (action === 'start') startLocalRecording(title);
   else if (action === 'stop') stopLocalRecording();
+  else if (action === 'prefill' && title) $('#recTitle').value = title;
 });
 window.meetingsTray.onUpdate(render);
 window.meetingsTray.getState().then(render);

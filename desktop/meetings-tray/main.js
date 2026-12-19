@@ -39,6 +39,8 @@ let timer = null;
 let syncing = false;
 let lastLog = [];
 let detectedCall = null;
+let calendarEvents = [];
+let recentMeetings = [];
 let recState = { active: false, transcribing: false, file: '', bytes: 0, title: '', startedAt: null, stream: null };
 
 const cfgPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -247,6 +249,29 @@ function collectFolder(dirPath, sourceName) {
   return items;
 }
 
+async function fetchCloudMeetings() {
+  const cfg = getConfig();
+  if (!cfg.serverUrl || !cfg.token) return;
+  try {
+    const resp = await fetch(cfg.serverUrl.replace(/\/+$/, '') + '/api/data', {
+      headers: { Authorization: `Bearer ${cfg.token}` },
+    });
+    if (!resp.ok) return;
+    const d = await resp.json();
+    const today = d.today || new Date().toISOString().slice(0, 10);
+    calendarEvents = (d.events || [])
+      .filter(e => e && e.date >= today)
+      .sort((a, b) => `${a.date} ${a.start || ''}`.localeCompare(`${b.date} ${b.start || ''}`))
+      .slice(0, 14);
+    recentMeetings = (d.meetings || [])
+      .slice(-8)
+      .reverse()
+      .map(m => ({ id: m.id, title: m.title, date: m.date, start: m.start || '', source: m.source || '' }));
+    updateTray();
+    broadcast();
+  } catch {}
+}
+
 // ---------- Sync Engine ----------
 
 async function runSync() {
@@ -314,6 +339,8 @@ async function runSync() {
     });
     if (gResp.ok) addLog('Triggered Google Calendar & Drive sync');
   } catch {}
+
+  await fetchCloudMeetings();
 
   syncing = false;
   updateTray(pushed > 0 ? `+${pushed}` : '');
@@ -413,11 +440,30 @@ function updateTray(badge = '') {
   tray.setTitle(badge ? ` ${badge}` : '');
   const cfg = getConfig();
   const st = getSyncState();
+  const today = new Date().toISOString().slice(0, 10);
+  const todays = calendarEvents.filter(e => e.date === today && !e.all_day).slice(0, 4);
+  const calItems = todays.length
+    ? [
+        { type: 'separator' },
+        { label: "Today's Meetings", enabled: false },
+        ...todays.map(e => ({
+          label: `${e.start || ''} ${String(e.title || '').slice(0, 32)}`,
+          click: () => {
+            if (e.join) shell.openExternal(e.join);
+            toggleWindow(true);
+            if (win && !win.isDestroyed()) {
+              win.webContents.send('auto-rec-cmd', { action: 'prefill', title: e.title });
+            }
+          },
+        })),
+      ]
+    : [];
   const menu = Menu.buildFromTemplate([
-    { label: syncing ? '● Syncing meetings…' : `✓ ${Object.keys(st.hashes || {}).length} meetings synced`, enabled: false },
+    { label: recState.active ? `● Recording: ${recState.title}` : (syncing ? '● Syncing meetings…' : `✓ ${Object.keys(st.hashes || {}).length} local meetings synced`), enabled: false },
+    ...calItems,
     { type: 'separator' },
+    { label: 'Open Meetings Sync', click: () => toggleWindow(true) },
     { label: 'Sync Now', click: () => runSync() },
-    { label: 'Configure Sources & Token…', click: () => toggleWindow(true) },
     { label: 'Open Meetings Cloud', enabled: Boolean(cfg.serverUrl), click: () => shell.openExternal(cfg.serverUrl) },
     { type: 'separator' },
     { label: 'Quit Meetings Sync', role: 'quit' },
@@ -457,6 +503,8 @@ function broadcast() {
       syncing,
       anarlog: detectAnarlogInstallation(),
       detectedCall,
+      calendarEvents,
+      recentMeetings,
       recording: { active: recState.active, transcribing: recState.transcribing, title: recState.title, startedAt: recState.startedAt },
       logs: lastLog,
     });
@@ -648,9 +696,20 @@ ipcMain.handle('get-state', () => {
     syncing,
     anarlog: detectAnarlogInstallation(),
     detectedCall,
+    calendarEvents,
+    recentMeetings,
     recording: { active: recState.active, transcribing: recState.transcribing, title: recState.title, startedAt: recState.startedAt },
     logs: lastLog,
   };
+});
+
+ipcMain.handle('refresh-calendar', async () => {
+  await fetchCloudMeetings();
+  return { ok: true, count: calendarEvents.length };
+});
+
+ipcMain.handle('open-url', (_e, url) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) shell.openExternal(url);
 });
 
 ipcMain.handle('save-config', (_e, next) => {
@@ -708,18 +767,25 @@ app.whenReady().then(() => {
   updateTray();
   scheduleLoop();
 
-  // Smart meeting start/stop detector (Anarlog-style)
+  // Smart validated meeting + mic detector (only triggers on real meetings, never general mic usage)
   const detector = new MeetingDetector({
+    getCalendarEvents: () => calendarEvents,
     onStart: (call) => {
       detectedCall = call;
       const cfg = getConfig();
-      addLog(`Meeting detected: ${call.app} (${call.title})`);
+      addLog(`Validated meeting detected: ${call.app} (${call.title})`);
       if (cfg.detectMode === 'auto' && !recState.active) {
         toggleWindow(true);
         if (win && !win.isDestroyed()) win.webContents.send('auto-rec-cmd', { action: 'start', title: call.title });
       } else if (cfg.detectMode === 'notify' && !recState.active && Notification.isSupported()) {
-        const n = new Notification({ title: `${call.app} meeting detected`, body: `Click to start local bot-free recording for “${call.title}”.` });
-        n.on('click', () => toggleWindow(true));
+        const n = new Notification({
+          title: `Meeting started: ${call.title}`,
+          body: `${call.app}${call.micActive ? ' · Mic active' : ''} — Click to start bot-free local recording.`,
+        });
+        n.on('click', () => {
+          toggleWindow(true);
+          if (win && !win.isDestroyed()) win.webContents.send('auto-rec-cmd', { action: 'start', title: call.title });
+        });
         n.show();
       }
       broadcast();
@@ -741,5 +807,9 @@ app.whenReady().then(() => {
 
   const cfg = getConfig();
   if (!cfg.serverUrl || !cfg.token) toggleWindow(true);
-  else runSync();
+  else {
+    fetchCloudMeetings();
+    runSync();
+  }
+  setInterval(() => fetchCloudMeetings(), 120 * 1000);
 });

@@ -7,7 +7,9 @@ contextBridge.exposeInMainWorld('meetingsTray', {
   signOut: () => ipcRenderer.invoke('sign-out'),
   pickPath: (opts) => ipcRenderer.invoke('pick-path', opts),
   syncNow: () => ipcRenderer.invoke('sync-now'),
+  refreshCalendar: () => ipcRenderer.invoke('refresh-calendar'),
   openDashboard: () => ipcRenderer.invoke('open-dashboard'),
+  openUrl: (url) => ipcRenderer.invoke('open-url', url),
 
   // Local Whisper model manager
   getModels: () => ipcRenderer.invoke('get-models'),
