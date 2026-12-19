@@ -217,6 +217,7 @@ label.f input:focus, select:focus { outline: none; border-color: var(--accent); 
         </label>
         <button class="btn rec" id="recBtn">Start Local Recording</button>
         <div class="meter"><i id="recMeter"></i></div>
+        <div id="recDoneBanner" class="banner ok" style="display:none;margin-top:10px;cursor:pointer"></div>
         <div id="recErr" style="color:var(--accent);font-size:12px;margin-top:8px"></div>
         <p class="priv">🔒 Audio stays 100% on your Mac. Raw audio is deleted immediately after local transcription.</p>
       </div>
@@ -332,6 +333,7 @@ async function startLocalRecording(forcedTitle) {
   if (REC_ACTIVE) return;
   switchTab('record');
   $('#recErr').textContent = '';
+  $('#recDoneBanner').style.display = 'none';
   const title = (forcedTitle || $('#recTitle').value || '').trim();
   if (title) $('#recTitle').value = title;
   try {
@@ -391,7 +393,14 @@ async function stopLocalRecording() {
   updateRecBtn(false, true);
   const res = await window.meetingsTray.recFinish($('#recTitle').value.trim());
   updateRecBtn(false, false);
-  if (res && !res.ok && res.error) $('#recErr').textContent = res.error;
+  if (res && !res.ok && res.error) {
+    $('#recErr').textContent = res.error;
+  } else if (res && res.ok && res.url) {
+    const db = $('#recDoneBanner');
+    db.style.display = 'block';
+    db.dataset.url = res.url;
+    db.innerHTML = `<div class="bar"><div style="min-width:0;flex:1"><b>✓ Meeting notes ready:</b> ${res.title || 'Recorded Meeting'}<div style="font-size:11.5px;opacity:.85">Click to view AI summary, actions &amp; transcript on the web.</div></div><button class="btn pri sm">Open Notes ↗</button></div>`;
+  }
   render(await window.meetingsTray.getState());
 }
 
@@ -565,13 +574,13 @@ function render(data) {
   const recMs = data.recentMeetings || [];
   $('#recentList').innerHTML = recMs.length
     ? recMs.slice(0, 6).map(m => `
-      <div class="evrow">
+      <div class="evrow" data-open-mtg="${m.id}" style="cursor:pointer;border-radius:8px;padding:9px 6px;margin:0 -6px" title="Open meeting notes on the web">
         <div class="evtime">${(m.date || '').slice(5)}</div>
         <div class="evmeta">
           <div class="evtitle" title="${m.title}">${m.title}</div>
           <div class="evsub">${m.start ? m.start + ' · ' : ''}${m.source || 'synced'}</div>
         </div>
-        <div class="evacts"><button class="btn sm" data-open-mtg="${m.id}">Open</button></div>
+        <div class="evacts"><button class="btn sm" data-open-mtg="${m.id}">Notes ↗</button></div>
       </div>`).join('')
     : '<p style="color:var(--muted);margin:0;font-size:12.5px">Synced meetings will appear here.</p>';
 
@@ -665,6 +674,10 @@ $('#calList').addEventListener('click', async e => {
     if (!evObj) return;
     startLocalRecording(evObj.title);
   }
+});
+$('#recDoneBanner').addEventListener('click', () => {
+  const u = $('#recDoneBanner').dataset.url;
+  if (u) window.meetingsTray.openUrl(u);
 });
 $('#recentList').addEventListener('click', e => {
   const om = e.target.closest('[data-open-mtg]');

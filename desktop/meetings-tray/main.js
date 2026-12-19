@@ -455,6 +455,12 @@ function makeTrayIcon(recording = false) {
   return img;
 }
 
+function meetingNoteUrl(serverUrl, meetingId) {
+  const base = String(serverUrl || '').replace(/\/+$/, '');
+  if (!base) return '';
+  return meetingId ? `${base}/#note=${encodeURIComponent(meetingId)}` : base;
+}
+
 function updateTray(badge = '') {
   if (!tray) return;
   tray.setImage(makeTrayIcon(Boolean(recState && recState.active)));
@@ -479,9 +485,20 @@ function updateTray(badge = '') {
         })),
       ]
     : [];
+  const recentItems = (cfg.serverUrl && recentMeetings.length)
+    ? [
+        { type: 'separator' },
+        { label: 'Recent Meeting Notes', enabled: false },
+        ...recentMeetings.slice(0, 4).map(m => ({
+          label: `${(m.date || '').slice(5)} ${String(m.title || 'Meeting').slice(0, 32)} ↗`,
+          click: () => shell.openExternal(meetingNoteUrl(cfg.serverUrl, m.id)),
+        })),
+      ]
+    : [];
   const menu = Menu.buildFromTemplate([
     { label: recState.active ? `● Recording: ${recState.title}` : (syncing ? '● Syncing meetings…' : `✓ ${Object.keys(st.hashes || {}).length} local meetings synced`), enabled: false },
     ...calItems,
+    ...recentItems,
     { type: 'separator' },
     { label: 'Open Meetings Sync', click: () => toggleWindow(true) },
     { label: 'Sync Now', click: () => runSync() },
@@ -672,6 +689,9 @@ ipcMain.handle('rec-finish', async (_e, customTitle) => {
       return { ok: true, empty: true };
     }
     // Push local transcript to Meetings Cloud for AI summary, actions & Mind Map!
+    let syncedMeetingId = '';
+    let syncedTitle = title;
+    let syncedUrl = '';
     if (cfg.serverUrl && cfg.token) {
       const resp = await fetch(cfg.serverUrl.replace(/\/+$/, '') + '/api/sync/ingest', {
         method: 'POST',
@@ -689,10 +709,19 @@ ipcMain.handle('rec-finish', async (_e, customTitle) => {
       });
       if (resp.ok) {
         const info = await resp.json().catch(() => ({}));
-        addLog(`✓ Transcribed locally & synced: ${info.title || title}${info.calendar_event ? ` · linked to “${info.calendar_event}”` : info.adhoc ? ' · ad hoc (not on your calendar)' : ''}`);
+        syncedMeetingId = String(info.meeting_id || '');
+        syncedTitle = String(info.title || title);
+        syncedUrl = meetingNoteUrl(cfg.serverUrl, syncedMeetingId);
+        addLog(`✓ Transcribed locally & synced: ${syncedTitle}${info.calendar_event ? ` · linked to “${info.calendar_event}”` : info.adhoc ? ' · ad hoc (not on your calendar)' : ''}`);
         if (Notification.isSupported()) {
-          new Notification({ title: 'Meeting Transcribed', body: `“${title}” transcribed locally and synced to Meetings Cloud.` }).show();
+          const n = new Notification({
+            title: 'Meeting Notes Ready',
+            body: `“${syncedTitle}” transcribed & synced — click to open meeting notes.`,
+          });
+          if (syncedUrl) n.on('click', () => shell.openExternal(syncedUrl));
+          n.show();
         }
+        fetchCloudMeetings();
       } else {
         addLog(`Transcribed locally, sync returned HTTP ${resp.status}`);
       }
@@ -700,7 +729,7 @@ ipcMain.handle('rec-finish', async (_e, customTitle) => {
     recState.transcribing = false;
     updateTray('');
     broadcast();
-    return { ok: true, chars: transcript.length };
+    return { ok: true, chars: transcript.length, meetingId: syncedMeetingId, title: syncedTitle, url: syncedUrl };
   } catch (err) {
     recState.transcribing = false;
     updateTray('');

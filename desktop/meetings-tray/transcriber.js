@@ -298,10 +298,19 @@ function installWhisperRuntime() {
     if (!brew) {
       return resolve({ ok: false, error: 'Homebrew is not installed on this Mac yet. Visit https://brew.sh to install it in one step.' });
     }
-    execFile(brew, ['install', 'whisper-cpp'], { encoding: 'utf8', timeout: 10 * 60 * 1000 }, (err, _stdout, stderr) => {
-      if (err) return resolve({ ok: false, error: (stderr || err.message || 'Install failed').slice(0, 240) });
-      resolve({ ok: true });
-    });
+    execFile(
+      brew,
+      ['install', 'whisper-cpp'],
+      {
+        encoding: 'utf8',
+        timeout: 10 * 60 * 1000,
+        env: { ...process.env, NONINTERACTIVE: '1', CI: '1', HOMEBREW_NO_AUTO_UPDATE: '1' },
+      },
+      (err, _stdout, stderr) => {
+        if (err) return resolve({ ok: false, error: (stderr || err.message || 'Install failed').slice(0, 240) });
+        resolve({ ok: true });
+      }
+    );
   });
 }
 
