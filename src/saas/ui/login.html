@@ -169,6 +169,13 @@ p.sub { margin: 0 0 22px; color: var(--text-2); font-size: 14px; line-height: 1.
       }
     }).catch(() => {});
 
+    const nextUrl = params.get("next");
+    const safeNext = (nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//")) ? nextUrl : "/";
+    if (safeNext !== "/") {
+      const gBtn = document.getElementById("googleBtn");
+      gBtn.href = "/auth/google/login?next=" + encodeURIComponent(safeNext);
+    }
+
     document.getElementById("devForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = document.getElementById("devEmail").value.trim();
@@ -178,7 +185,7 @@ p.sub { margin: 0 0 22px; color: var(--text-2); font-size: 14px; line-height: 1.
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({email, name})
       });
-      if (r.ok) { location.href = "/"; }
+      if (r.ok) { location.href = safeNext; }
       else { const d = await r.json().catch(() => ({})); showAlert(d.detail || "Login failed"); }
     });
   </script>

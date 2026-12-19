@@ -1,0 +1,22 @@
+{
+  "name": "meetings-tray",
+  "version": "1.0.0",
+  "description": "macOS menu-bar tray companion for Meetings Cloud — auto-syncs Anarlog, Granola, and custom transcript folders.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:mac": "electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.meetings.tray",
+    "productName": "Meetings Sync",
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": ["dmg"]
+    }
+  }
+}

@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from saas import __version__
 from saas.ai_engine import AIEngine, AIError, PROVIDERS, validate_credential
+from saas.cli_agent import MEETINGS_SYNC_PY, render_install_script
 from saas.config import Settings, load_settings
 from saas.crypto import SecretBox, generate_token, hash_token
 from saas.data_adapter import (
@@ -24,6 +26,12 @@ from saas.data_adapter import (
     md_to_html,
 )
 from saas.db import Database
+from saas.intelligence import (
+    build_knowledge_graph,
+    ensure_meeting_embeddings,
+    hybrid_search,
+    semantic_link_suggestions,
+)
 from saas.google_oauth import (
     GoogleAuthError,
     build_auth_url,
@@ -128,6 +136,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
                 state_holder["db"].close()
 
     app = FastAPI(title="Meetings SaaS", version=__version__, lifespan=lifespan)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
 
     def get_db() -> Database:
         database = state_holder.get("db")
@@ -140,10 +149,17 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
 
     def get_optional_user(request: Request, database: Database = Depends(get_db)) -> dict[str, Any] | None:
         raw_token = request.cookies.get(cfg.session_cookie_name)
-        if not raw_token:
-            return None
-        th = hash_token(raw_token, cfg.session_secret)
-        return database.get_user_by_session_hash(th)
+        if raw_token:
+            th = hash_token(raw_token, cfg.session_secret)
+            u = database.get_user_by_session_hash(th)
+            if u:
+                return u
+        auth = request.headers.get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            raw_api = auth[7:].strip()
+            if raw_api:
+                return database.get_user_by_api_token_hash(hash_token(raw_api, cfg.session_secret))
+        return None
 
     def require_user(user: dict[str, Any] | None = Depends(get_optional_user)) -> dict[str, Any]:
         if not user:
@@ -361,6 +377,50 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(cfg.session_cookie_name, path="/")
         return resp
+
+    # ---------- Desktop Electron Tray App One-Click Google OAuth Loopback ----------
+
+    @app.get("/auth/desktop/start")
+    def desktop_auth_start(
+        port: int = 0,
+        nonce: str = "",
+        device: str = "Meetings Tray (macOS)",
+        user: dict[str, Any] | None = Depends(get_optional_user),
+    ):
+        from urllib.parse import urlencode
+        if not (1024 <= port <= 65535) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", nonce):
+            raise HTTPException(status_code=400, detail="Invalid desktop callback parameters")
+        complete_url = "/auth/desktop/complete?" + urlencode({"port": port, "nonce": nonce, "device": device[:60]})
+        if user:
+            return RedirectResponse(url=complete_url, status_code=302)
+        if cfg.google_configured:
+            return RedirectResponse(url="/auth/google/login?" + urlencode({"next": complete_url}), status_code=302)
+        return RedirectResponse(url="/login?" + urlencode({"next": complete_url}), status_code=302)
+
+    @app.get("/auth/desktop/complete")
+    def desktop_auth_complete(
+        port: int = 0,
+        nonce: str = "",
+        device: str = "Meetings Tray (macOS)",
+        user: dict[str, Any] | None = Depends(get_optional_user),
+        database: Database = Depends(get_db),
+    ):
+        from urllib.parse import urlencode
+        if not (1024 <= port <= 65535) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", nonce):
+            raise HTTPException(status_code=400, detail="Invalid desktop callback parameters")
+        if not user:
+            complete_url = "/auth/desktop/complete?" + urlencode({"port": port, "nonce": nonce, "device": device[:60]})
+            return RedirectResponse(url="/login?" + urlencode({"next": complete_url}), status_code=302)
+        raw = f"mtg_{generate_token(28)}"
+        th = hash_token(raw, cfg.session_secret)
+        database.create_api_token(user["id"], name=device[:60] or "Meetings Tray", token_prefix=raw[:12], token_hash=th)
+        cb = f"http://127.0.0.1:{port}/callback?" + urlencode({
+            "token": raw,
+            "nonce": nonce,
+            "email": user.get("email") or "",
+            "name": user.get("name") or "",
+        })
+        return RedirectResponse(url=cb, status_code=302)
 
     @app.get("/api/me")
     def get_me(
@@ -701,18 +761,22 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         user: dict[str, Any] = Depends(require_user),
         database: Database = Depends(get_db),
     ):
-        rows = database.search_meetings(user["id"], q, limit=min(max(limit, 1), 60))
-        formatted = []
-        for r in rows:
-            snippet = (r.get("summary_md") or r.get("transcript_text") or "")[:240]
-            formatted.append({
-                **r,
-                "kind": "note",
-                "meeting_id": r["id"],
-                "date": str(r.get("meeting_date") or "")[:10],
-                "snippet": snippet,
-            })
-        return {"query": q, "results": formatted}
+        lim = min(max(limit, 1), 60)
+        try:
+            results = hybrid_search(database, box, cfg, user, q, limit=lim)
+        except Exception:
+            rows = database.search_meetings(user["id"], q, limit=lim)
+            results = [
+                {
+                    **r,
+                    "kind": "note",
+                    "meeting_id": r["id"],
+                    "date": str(r.get("meeting_date") or "")[:10],
+                    "snippet": (r.get("summary_md") or r.get("transcript_text") or "")[:240],
+                }
+                for r in rows
+            ]
+        return {"query": q, "results": results}
 
     @app.post("/api/ask")
     def ask(
@@ -721,7 +785,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         database: Database = Depends(get_db),
         ai: AIEngine = Depends(get_ai),
     ):
-        hits = database.search_meetings(user["id"], body.question, limit=8)
+        try:
+            hits = hybrid_search(database, box, cfg, user, body.question, limit=8)
+        except Exception:
+            hits = database.search_meetings(user["id"], body.question, limit=8)
         if not hits:
             hits = database.list_meetings(user["id"], limit=6)
         open_actions = database.list_actions(user["id"], include_done=False)[:20]
@@ -730,6 +797,122 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             return {"ok": True, "provider": provider, "model": model, **ans}
         except AIError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # ---------- Knowledge Graph / Mind Map & Semantic Embeddings ----------
+
+    @app.get("/api/graph")
+    def get_api_graph(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        return build_knowledge_graph(database, box, cfg, user)
+
+    @app.post("/api/embeddings/rebuild")
+    def post_rebuild_embeddings(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        meetings = database.list_meetings(user["id"], limit=250)
+        embs = ensure_meeting_embeddings(database, box, cfg, user, meetings, allow_remote=True)
+        prov = next((e.get("provider") for e in embs.values() if e.get("provider")), "local-semantic")
+        return {"ok": True, "count": len(embs), "provider": prov}
+
+    # ---------- Personal Sync Tokens & Local Multi-Source CLI (Anarlog, Granola, Drop) ----------
+
+    @app.get("/cli/meetings_sync.py")
+    def get_cli_script():
+        return PlainTextResponse(MEETINGS_SYNC_PY, media_type="text/x-python; charset=utf-8")
+
+    @app.get("/cli/install.sh")
+    def get_cli_installer(request: Request):
+        base = cfg.app_base_url or str(request.base_url).rstrip("/")
+        return PlainTextResponse(render_install_script(base), media_type="text/x-shellscript; charset=utf-8")
+
+    @app.get("/api/tokens")
+    def list_tokens(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        return {"tokens": database.list_api_tokens(user["id"])}
+
+    @app.post("/api/tokens")
+    async def create_token(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+        name = str((body or {}).get("name") or "Mac Sync Agent").strip()
+        raw = f"mtg_{generate_token(28)}"
+        th = hash_token(raw, cfg.session_secret)
+        tok = database.create_api_token(user["id"], name=name, token_prefix=raw[:12], token_hash=th)
+        return {"ok": True, "token": raw, "meta": tok}
+
+    @app.delete("/api/tokens/{token_id}")
+    def delete_token(
+        token_id: str,
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        database.delete_api_token(user["id"], token_id)
+        return {"ok": True}
+
+    @app.post("/api/sync/ingest")
+    async def sync_ingest_from_cli(
+        request: Request,
+        background: BackgroundTasks,
+        database: Database = Depends(get_db),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        body = await request.json()
+        source = str(body.get("source") or "cli").strip()[:40]
+        # Accept Bearer mtg_... token OR session cookie
+        user = None
+        auth = request.headers.get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            raw_tok = auth[7:].strip()
+            if raw_tok:
+                user = database.get_user_by_api_token_hash(hash_token(raw_tok, cfg.session_secret), source=source)
+        if not user:
+            raw_cookie = request.cookies.get(cfg.session_cookie_name)
+            if raw_cookie:
+                user = database.get_user_by_session_hash(hash_token(raw_cookie, cfg.session_secret))
+        if not user:
+            raise HTTPException(status_code=401, detail="Invalid or missing sync token")
+
+        title = str(body.get("title") or "Imported Meeting").strip()[:200]
+        content = str(body.get("content") or "").strip()
+        if not content:
+            raise HTTPException(status_code=400, detail="content is required")
+        mdate = str(body.get("meeting_date") or dt.date.today().isoformat())[:10]
+        ext_id = str(body.get("external_id") or f"{source}-{uuid.uuid4().hex[:12]}")[:120]
+        attendees = body.get("attendees") if isinstance(body.get("attendees"), list) else []
+        clean = _clean_vtt_or_srt(content) if ("-->" in content or content.lstrip().startswith("WEBVTT")) else content
+
+        meeting = database.upsert_meeting(
+            user_id=user["id"],
+            external_id=ext_id,
+            title=title,
+            meeting_date=mdate,
+            source=source,
+            attendees=attendees,
+            transcript_text=clean[:150000],
+            raw_md=content[:150000],
+        )
+
+        def _post_ingest(u: dict[str, Any], m: dict[str, Any]) -> None:
+            try:
+                generate_meeting_analysis(database, ai, u, m)
+            except Exception:
+                pass
+            try:
+                fresh = database.get_meeting(u["id"], m["id"]) or m
+                ensure_meeting_embeddings(database, box, cfg, u, [fresh], allow_remote=True)
+            except Exception:
+                pass
+
+        background.add_task(_post_ingest, user, meeting)
+        return {"ok": True, "meeting_id": meeting["id"], "title": meeting["title"]}
 
     # ---------- Full Meetings-Compatible API Layer (for ported app.html UI) ----------
 
@@ -745,16 +928,21 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
 
     @app.get("/api/data")
     def get_api_data(
+        request: Request,
         user: dict[str, Any] = Depends(require_user),
         database: Database = Depends(get_db),
         ai: AIEngine = Depends(get_ai),
     ):
-        return build_api_data(
+        data = build_api_data(
             database,
             user,
             google_info=_google_info(database, user["id"]),
             ai_providers=ai.provider_status(user),
         )
+        etag = f'"{data["version"]}"'
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
+        return JSONResponse(data, headers={"ETag": etag, "Cache-Control": "no-cache"})
 
     @app.get("/api/detail")
     def get_api_detail(
@@ -1296,6 +1484,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         user: dict[str, Any] = Depends(require_user),
         database: Database = Depends(get_db),
     ):
+        try:
+            sugs = semantic_link_suggestions(database, box, cfg, user, id, limit=10)
+            if sugs:
+                return {"suggestions": sugs}
+        except Exception:
+            pass
         meetings = database.list_meetings(user["id"], limit=30)
         return {
             "suggestions": [

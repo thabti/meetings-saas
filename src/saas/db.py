@@ -241,6 +241,30 @@ CREATE TABLE IF NOT EXISTS chats (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_chats_user_created ON chats(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS meeting_embeddings (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    meeting_id UUID NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL DEFAULT 'local-tfidf',
+    model TEXT NOT NULL DEFAULT 'tfidf-v1',
+    content_hash TEXT NOT NULL DEFAULT '',
+    vector JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, meeting_id)
+);
+CREATE INDEX IF NOT EXISTS idx_meeting_embeddings_user ON meeting_embeddings(user_id);
+
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT 'Mac Sync Agent',
+    token_prefix TEXT NOT NULL DEFAULT '',
+    token_hash TEXT UNIQUE NOT NULL,
+    last_used_at TIMESTAMPTZ,
+    last_source TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
 """
 
 
@@ -1246,6 +1270,7 @@ class Database:
 
     def reset_user_data(self, user_id: str) -> dict[str, Any]:
         with self.connection() as conn:
+            conn.execute("DELETE FROM meeting_embeddings WHERE user_id = %s", (user_id,))
             conn.execute("DELETE FROM annotations WHERE user_id = %s", (user_id,))
             conn.execute("DELETE FROM chats WHERE user_id = %s", (user_id,))
             conn.execute("DELETE FROM meeting_links WHERE user_id = %s", (user_id,))
@@ -1257,3 +1282,93 @@ class Database:
             conn.execute("DELETE FROM calendar_events WHERE user_id = %s", (user_id,))
             conn.execute("DELETE FROM sync_jobs WHERE user_id = %s", (user_id,))
         return {"ok": True, "removed": True}
+
+    # ---------- Semantic Embeddings ----------
+
+    def upsert_meeting_embedding(
+        self,
+        user_id: str,
+        meeting_id: str,
+        vector: list[float],
+        *,
+        provider: str = "local-hash",
+        model: str = "semantic-v1",
+        content_hash: str = "",
+    ) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO meeting_embeddings (user_id, meeting_id, provider, model, content_hash, vector, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, now())
+                ON CONFLICT (user_id, meeting_id) DO UPDATE SET
+                    provider = EXCLUDED.provider,
+                    model = EXCLUDED.model,
+                    content_hash = EXCLUDED.content_hash,
+                    vector = EXCLUDED.vector,
+                    updated_at = now()
+                """,
+                (user_id, meeting_id, provider[:60], model[:80], content_hash[:64], Jsonb(vector)),
+            )
+
+    def list_meeting_embeddings(self, user_id: str) -> dict[str, dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT meeting_id, provider, model, content_hash, vector, updated_at FROM meeting_embeddings WHERE user_id = %s",
+                (user_id,),
+            ).fetchall()
+        out: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            s = _serialize_row(r)
+            if s:
+                out[s["meeting_id"]] = s
+        return out
+
+    # ---------- Personal API Sync Tokens (for local CLI / macOS daemon) ----------
+
+    def create_api_token(self, user_id: str, name: str, token_prefix: str, token_hash: str) -> dict[str, Any]:
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO api_tokens (user_id, name, token_prefix, token_hash)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id, user_id, name, token_prefix, last_used_at, last_source, created_at
+                """,
+                (user_id, name.strip()[:80] or "Mac Sync Agent", token_prefix[:16], token_hash),
+            ).fetchone()
+            return _serialize_row(row)  # type: ignore[return-value]
+
+    def list_api_tokens(self, user_id: str) -> list[dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, name, token_prefix, last_used_at, last_source, created_at
+                FROM api_tokens WHERE user_id = %s ORDER BY created_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+
+    def delete_api_token(self, user_id: str, token_id: str) -> None:
+        with self.connection() as conn:
+            conn.execute("DELETE FROM api_tokens WHERE user_id = %s AND id = %s", (user_id, token_id))
+
+    def get_user_by_api_token_hash(self, token_hash: str, source: str = "") -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT u.*, t.id AS _token_id
+                FROM api_tokens t
+                JOIN users u ON u.id = t.user_id
+                WHERE t.token_hash = %s
+                """,
+                (token_hash,),
+            ).fetchone()
+            if not row:
+                return None
+            tid = row.pop("_token_id", None)
+            if tid:
+                conn.execute(
+                    "UPDATE api_tokens SET last_used_at = now(), last_source = CASE WHEN %s <> '' THEN %s ELSE last_source END WHERE id = %s",
+                    (source[:80], source[:80], tid),
+                )
+            return _serialize_row(row)

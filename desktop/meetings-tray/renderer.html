@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meetings Sync</title>
+<style>
+:root { --bg:#fffefa; --surface:#fff; --soft:#f5f4ef; --line:#e4e3dd; --text:#242421; --text2:#4a4a45; --muted:#6c6d67; --accent:#b4593c; --ok:#1f9d55; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; padding:18px; }
+h1 { font-size:18px; margin:0 0 2px; letter-spacing:-.01em; }
+.sub { color:var(--muted); margin:0 0 14px; font-size:12.5px; }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+.lbl { font-size:11px; font-weight:650; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 8px; }
+label.f { display:block; margin-bottom:10px; font-size:12px; font-weight:600; color:var(--text2); }
+label.f input { width:100%; height:34px; margin-top:4px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--text); font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace; }
+.src { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #efeee9; }
+.src:last-child { border-bottom:0; }
+.src-meta { flex:1; min-width:0; }
+.src-name { font-weight:600; font-size:13px; display:flex; align-items:center; gap:6px; }
+.src-path { font:11px ui-monospace,Menlo,monospace; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dot { width:7px; height:7px; border-radius:50%; background:#ccc; display:inline-block; }
+.dot.ok { background:var(--ok); }
+.btn { height:34px; padding:0 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:550; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+.btn:hover { background:var(--soft); }
+.btn.pri { background:var(--text); color:#fff; border-color:var(--text); }
+.btn.pri:hover { opacity:.9; background:var(--text); }
+.btn.full { width:100%; height:38px; font-size:13.5px; }
+.bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.sp { flex:1; }
+.connected { display:flex; align-items:center; gap:10px; padding:10px 12px; background:#edf6ef; border:1px solid #cfe6d5; border-radius:9px; color:#1f5a38; font-size:12.5px; margin-bottom:10px; }
+.log { max-height:110px; overflow:auto; font:11.5px/1.45 ui-monospace,Menlo,monospace; color:var(--text2); background:var(--soft); border-radius:8px; padding:8px 10px; }
+details { margin-top:10px; font-size:12px; color:var(--muted); }
+details summary { cursor:pointer; }
+</style>
+</head>
+<body>
+  <div class="bar" style="margin-bottom:4px">
+    <div><h1>Meetings Sync</h1><p class="sub">macOS menu-bar auto-importer for Meetings Cloud</p></div>
+    <span class="sp"></span>
+    <button class="btn pri" id="syncBtn">Sync Now</button>
+  </div>
+
+  <div class="card">
+    <p class="lbl">Account</p>
+    <div id="signedInBox" style="display:none">
+      <div class="connected">
+        <div><b id="whoName">Connected</b><div id="whoEmail" style="font-size:11.5px;opacity:.85"></div></div>
+        <span class="sp"></span>
+        <button class="btn" id="openBtn" style="height:28px;font-size:12px">Dashboard</button>
+        <button class="btn" id="signOutBtn" style="height:28px;font-size:12px">Sign out</button>
+      </div>
+    </div>
+    <div id="signedOutBox">
+      <label class="f">Meetings Cloud URL<input id="serverUrl" placeholder="https://meetings-saas-xxxx.run.app"></label>
+      <button class="btn pri full" id="googleLoginBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M21.35 11.1H12v2.98h5.35c-.23 1.48-1.74 4.35-5.35 4.35-3.22 0-5.85-2.67-5.85-5.95s2.63-5.95 5.85-5.95c1.83 0 3.06.78 3.76 1.45l2.56-2.48C16.68 3.96 14.55 3 12 3 6.98 3 2.9 7.08 2.9 12.1s4.08 9.1 9.1 9.1c5.25 0 8.73-3.69 8.73-8.89 0-.6-.06-1.05-.15-1.21z"/></svg>
+        Sign in with Google
+      </button>
+      <div id="authErr" style="color:#b4593c;font-size:12px;margin-top:6px"></div>
+      <details>
+        <summary>Or paste a Personal Sync Token manually</summary>
+        <label class="f" style="margin-top:8px">Sync Token<input id="token" type="password" placeholder="mtg_..."></label>
+        <button class="btn" id="saveTokenBtn">Save token</button>
+      </details>
+    </div>
+    <div class="bar" style="margin-top:10px">
+      <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="loginChk">Launch at Mac login</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="bar" style="margin-bottom:6px">
+      <p class="lbl" style="margin:0">Watched Sources</p>
+      <span class="sp"></span>
+      <button class="btn" id="addFolderBtn" style="height:28px;font-size:12px">+ Add Folder</button>
+    </div>
+    <div id="sources"></div>
+  </div>
+
+  <div class="card">
+    <p class="lbl">Activity</p>
+    <div class="log" id="logBox">Ready.</div>
+  </div>
+
+<script>
+let CFG = null;
+const $ = s => document.querySelector(s);
+
+function render(data) {
+  CFG = data.config;
+  const authed = Boolean(CFG.serverUrl && CFG.token);
+  $('#signedInBox').style.display = authed ? 'block' : 'none';
+  $('#signedOutBox').style.display = authed ? 'none' : 'block';
+  if (authed) {
+    $('#whoName').textContent = '✓ ' + (CFG.userName || 'Connected');
+    $('#whoEmail').textContent = (CFG.userEmail || '') + ' · ' + CFG.serverUrl.replace(/^https?:\/\//, '');
+  } else {
+    if (!$('#serverUrl').matches(':focus')) $('#serverUrl').value = CFG.serverUrl || '';
+    if (!$('#token').matches(':focus')) $('#token').value = CFG.token || '';
+  }
+  $('#loginChk').checked = Boolean(CFG.launchAtLogin);
+  $('#syncBtn').disabled = data.syncing || !authed;
+  $('#syncBtn').textContent = data.syncing ? 'Syncing…' : 'Sync Now';
+
+  $('#sources').innerHTML = (CFG.sources || []).map((s, idx) => `
+    <div class="src">
+      <input type="checkbox" data-en="${idx}" ${s.enabled ? 'checked' : ''}>
+      <div class="src-meta">
+        <div class="src-name"><i class="dot ${s.exists ? 'ok' : ''}"></i>${s.name}</div>
+        <div class="src-path" title="${s.path}">${s.path || '(no path set)'}</div>
+      </div>
+      <button class="btn" data-pick="${idx}" style="height:26px;padding:0 8px;font-size:11.5px">Change</button>
+      ${s.kind === 'folder' && idx > 2 ? `<button class="btn" data-rm="${idx}" style="height:26px;padding:0 8px;font-size:11.5px">×</button>` : ''}
+    </div>
+  `).join('');
+
+  $('#logBox').innerHTML = (data.logs || []).length
+    ? data.logs.map(l => `<div>${l}</div>`).join('')
+    : (data.state?.lastSync ? `Last synced: ${new Date(data.state.lastSync).toLocaleString()} (${Object.keys(data.state.hashes || {}).length} tracked)` : 'Sign in with Google to start syncing automatically.');
+}
+
+async function save() {
+  CFG.launchAtLogin = $('#loginChk').checked;
+  await window.meetingsTray.saveConfig(CFG);
+  render(await window.meetingsTray.getState());
+}
+
+$('#googleLoginBtn').addEventListener('click', async () => {
+  const url = $('#serverUrl').value.trim();
+  $('#authErr').textContent = '';
+  $('#googleLoginBtn').disabled = true;
+  const res = await window.meetingsTray.loginWithGoogle(url);
+  $('#googleLoginBtn').disabled = false;
+  if (!res.ok) $('#authErr').textContent = res.error || 'Could not start sign-in';
+  else render(await window.meetingsTray.getState());
+});
+
+$('#saveTokenBtn').addEventListener('click', async () => {
+  CFG.serverUrl = $('#serverUrl').value.trim();
+  CFG.token = $('#token').value.trim();
+  await save();
+});
+
+$('#signOutBtn').addEventListener('click', async () => {
+  await window.meetingsTray.signOut();
+  render(await window.meetingsTray.getState());
+});
+
+$('#loginChk').addEventListener('change', save);
+$('#syncBtn').addEventListener('click', async () => { await window.meetingsTray.syncNow(); render(await window.meetingsTray.getState()); });
+$('#openBtn').addEventListener('click', () => window.meetingsTray.openDashboard());
+
+$('#addFolderBtn').addEventListener('click', async () => {
+  const picked = await window.meetingsTray.pickPath({ file: false });
+  if (!picked) return;
+  const name = picked.split('/').filter(Boolean).pop() || 'Custom Folder';
+  CFG.sources.push({ id: 'custom-' + Date.now(), kind: 'folder', name, path: picked, enabled: true });
+  await save();
+});
+$('#sources').addEventListener('click', async e => {
+  const pk = e.target.closest('[data-pick]');
+  if (pk) {
+    const idx = +pk.dataset.pick, s = CFG.sources[idx];
+    const picked = await window.meetingsTray.pickPath({ file: s.kind !== 'folder' });
+    if (picked) { s.path = picked; await save(); }
+  }
+  const rm = e.target.closest('[data-rm]');
+  if (rm) { CFG.sources.splice(+rm.dataset.rm, 1); await save(); }
+});
+$('#sources').addEventListener('change', async e => {
+  const en = e.target.closest('[data-en]');
+  if (en) { CFG.sources[+en.dataset.en].enabled = en.checked; await save(); }
+});
+
+window.meetingsTray.onUpdate(render);
+window.meetingsTray.getState().then(render);
+</script>
+</body>
+</html>
