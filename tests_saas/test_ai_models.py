@@ -95,3 +95,101 @@ def test_gemini_key_sent_in_header_not_url(monkeypatch):
     eng = ai_engine.AIEngine(FakeDB(), None, Settings())
     assert eng._call_gemini("AQ.FAKEKEY", "gemini-x", "hi", {"type": "object"}, 5) == {"ok": True}
     assert seen["headers"]["x-goog-api-key"] == "AQ.FAKEKEY" and not seen["params"] and "AQ." not in seen["url"]
+
+
+class ChainDB:
+    def __init__(self, rows):
+        self.rows, self.usage = rows, []
+
+    def list_ai_credentials(self, uid):
+        return self.rows
+
+    def record_ai_usage(self, **kw):
+        self.usage.append(kw)
+
+
+def _engine(rows):
+    from saas.config import Settings
+    from saas.crypto import SecretBox
+    box = SecretBox("test-key")
+    db = ChainDB([{**r, "secret_enc": box.encrypt(r["secret"])} for r in rows])
+    return ai_engine.AIEngine(db, box, Settings()), db
+
+
+def test_model_chain_parsing_and_limits():
+    assert ai_engine.model_chain(" a, b ,a,,c", "d") == ["a", "b", "c"]
+    assert ai_engine.model_chain("", "d") == ["d"]
+    assert ai_engine.validate_models("a,b,c,d,e,f") and ai_engine.validate_models("a,b c")
+    assert ai_engine.validate_models("a,b") is None
+
+
+def test_models_tried_in_order_next_one_when_one_fails(monkeypatch):
+    eng, db = _engine([{"provider": "openai", "secret": "sk-x", "model": "gpt-a,gpt-b,gpt-c"}])
+    tried = []
+
+    def run(provider, secret, model, prompt, schema, timeout=0):
+        tried.append(model)
+        if model == "gpt-a":
+            raise ai_engine.AIError("rate limit reached for gpt-a (429)")
+        return {"ok": True}
+    monkeypatch.setattr(eng, "run_json_with_secret", run)
+    data, provider, model = eng.run_json({"id": "u", "settings": {"use_platform_ai": False}}, "p", {})
+    assert (provider, model) == ("openai", "gpt-b") and tried == ["gpt-a", "gpt-b"]
+
+
+def test_refused_key_skips_that_providers_other_models(monkeypatch):
+    eng, _ = _engine([{"provider": "openai", "secret": "sk-bad", "model": "gpt-a,gpt-b"},
+                      {"provider": "gemini", "secret": "AIzaX", "model": "gemini-x"}])
+    tried = []
+
+    def run(provider, secret, model, prompt, schema, timeout=0):
+        tried.append(model)
+        if provider == "openai":
+            raise ai_engine.AIError("OpenAI HTTP 401: Incorrect API key provided")
+        return {"ok": True}
+    monkeypatch.setattr(eng, "run_json_with_secret", run)
+    _, provider, _ = eng.run_json({"id": "u", "settings": {"use_platform_ai": False, "llm_order": ["openai", "gemini"]}}, "p", {})
+    assert provider == "gemini" and tried == ["gpt-a", "gemini-x"]      # gpt-b skipped: same refused key
+
+
+def test_provider_status_exposes_chain():
+    eng, _ = _engine([{"provider": "openai", "secret": "sk-x", "model": "gpt-a,gpt-b"}])
+    st = {p["provider"]: p for p in eng.provider_status({"id": "u", "settings": {}})}
+    assert st["openai"]["model_chain"] == ["gpt-a", "gpt-b"] and st["openai"]["model"] == "gpt-a"
+    assert st["gemini"]["model_chain"] == [ai_engine.PROVIDERS["gemini"]["default_model"]]
+
+
+def test_test_credential_reports_each_model(monkeypatch):
+    eng, _ = _engine([])
+
+    def run(provider, secret, model, prompt, schema, timeout=0):
+        if model == "gone":
+            raise ai_engine.AIError("model not found (404)")
+        return {"ok": True}
+    monkeypatch.setattr(eng, "run_json_with_secret", run)
+    r = eng.test_credential("openai", "sk-x", "gone,gpt-ok")
+    assert r["model"] == "gpt-ok" and [x["ok"] for x in r["results"]] == [False, True]
+
+
+def test_saving_only_the_model_order_keeps_the_stored_key():
+    from fastapi.testclient import TestClient
+    from saas.app import create_app
+    from saas.config import Settings
+    from saas.crypto import SecretBox
+    user = {"id": "u1", "email": "a@example.com", "settings": {}}
+    old = SecretBox(Settings().session_secret).encrypt("sk-old-key")
+
+    class DB:
+        saved = []
+        def init_schema(self): pass
+        def get_user_by_session_hash(self, h): return user
+        def list_ai_credentials(self, uid): return [{"provider": "openai", "secret_enc": old, "model": "gpt-a"}]
+        def upsert_ai_credential(self, **kw): self.saved.append(kw)
+        def record_ai_usage(self, **kw): pass
+
+    c = TestClient(create_app(settings=Settings(), db=DB()))
+    c.cookies.set("meetings_session", "x")
+    r = c.post("/api/ai/credentials", json={"provider": "openai", "secret": "", "model": "gpt-b, gpt-a"})
+    assert r.status_code == 200, r.text
+    assert DB.saved[-1]["secret_enc"] == old and DB.saved[-1]["model"] == "gpt-b,gpt-a"
+    assert c.post("/api/ai/credentials", json={"provider": "gemini", "secret": "", "model": "x"}).status_code == 400   # no saved key

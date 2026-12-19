@@ -2,6 +2,12 @@
 
 ## Unreleased (2026-12-19)
 
+- **Model fallback order per provider:** each AI provider now has an ordered list of up to 5 models (Main, then
+  Fallback 1, 2…), reordered with ↑ / ↓, removed with ✕ and added from the models your key can use. If a model fails
+  or hits a limit, the next one is tried before moving to the next provider. A refused key skips that provider's other
+  models. **Test connection** checks each model and shows which work, and the order can be saved without pasting the
+  key again.
+
 - **New Google AI Studio keys accepted:** Gemini now takes the newer `AQ.…` keys from aistudio.google.com/api-keys as
   well as `AIza…` keys. Keys are sent in the `x-goog-api-key` header (Google's documented way) instead of the URL, and
   Google's `ACCESS_TOKEN_TYPE_UNSUPPORTED` refusal now says what to do.

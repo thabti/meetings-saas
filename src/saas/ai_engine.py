@@ -110,6 +110,16 @@ class AIError(RuntimeError):
     """Raised when an AI provider call fails or no credentials are available."""
 
 
+MAX_CHAIN = 5
+
+
+def model_chain(value: str | None, default: str = "") -> list[str]:
+    """The ordered models for a provider, stored as "m1,m2,m3": tried in this order, the next when one fails."""
+    out = [m.strip() for m in str(value or "").split(",") if m.strip()]
+    out = list(dict.fromkeys(out))[:MAX_CHAIN]
+    return out or ([default] if default else [])
+
+
 def validate_credential(provider: str, secret: str, model: str = "") -> str | None:
     if provider not in PROVIDERS:
         return f"Unknown provider '{provider}'. Supported: {', '.join(PROVIDERS)}"
@@ -122,9 +132,22 @@ def validate_credential(provider: str, secret: str, model: str = "") -> str | No
     prefixes = (prefix,) if isinstance(prefix, str) else tuple(prefix or ())
     if prefixes and not s.startswith(prefixes):
         return f"{PROVIDERS[provider]['name']} values typically start with " + " or ".join(f"'{p}'" for p in prefixes) + "."
-    if model and (len(model) > 120 or any(c.isspace() for c in model.strip())):
-        return "Model name cannot contain spaces."
+    return validate_models(model)
+
+
+def validate_models(model: str) -> str | None:
+    chain = model_chain(model)
+    if len([m for m in str(model or "").split(",") if m.strip()]) > MAX_CHAIN:
+        return f"Pick at most {MAX_CHAIN} models per provider."
+    if any(len(m) > 120 or any(c.isspace() for c in m) for m in chain):
+        return "Model names cannot contain spaces."
     return None
+
+
+def _key_refused(err: str) -> bool:
+    """An error about the key itself (not the model): trying the provider's other models is pointless."""
+    return bool(re.search(r"\b(401|403)\b|invalid[ _-]?(api[ _-]?)?key|refused|unauthori[sz]ed|authentication|permission denied|"
+                          r"ACCESS_TOKEN_TYPE_UNSUPPORTED|incorrect api key", err, re.I))
 
 
 def strict_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -204,7 +227,8 @@ class AIEngine:
                 "help_url": meta["help_url"],
                 "default_model": meta["default_model"],
                 "models": list(meta.get("models") or [meta["default_model"]]),
-                "model": (row.get("model") if row and row.get("model") else meta["default_model"]),
+                "model": model_chain(row.get("model") if row else "", meta["default_model"])[0],
+                "model_chain": model_chain(row.get("model") if row else "", meta["default_model"]),
                 "configured": bool(user_secret or plat_secret),
                 "source": source,
                 "user_configured": bool(user_secret),
@@ -231,9 +255,9 @@ class AIEngine:
             row = saved.get(pid)
             if row:
                 sec = self._decrypt_cred(user["id"], pid, row["secret_enc"])
-                if sec:
-                    model = row.get("model") or PROVIDERS[pid]["default_model"]
-                    candidates.append((pid, sec, model, "user"))
+                if sec:   # every model in the user's order: the next is tried when one fails or hits a limit
+                    for model in model_chain(row.get("model"), PROVIDERS[pid]["default_model"]):
+                        candidates.append((pid, sec, model, "user"))
         # 2. Platform fallback keys (if allowed)
         if use_platform:
             for pid in order:
@@ -245,6 +269,10 @@ class AIEngine:
                     candidates.append((pid, plat, model, "platform"))
         return candidates
 
+    def saved_secret(self, user: dict[str, Any], provider: str) -> str | None:
+        row = next((r for r in self.db.list_ai_credentials(user["id"]) if r["provider"] == provider), None)
+        return self._decrypt_cred(user["id"], provider, row["secret_enc"]) if row else None
+
     def models_for(self, user: dict[str, Any], provider: str, secret: str = "") -> dict[str, Any]:
         """Models this user's key can use, live from the provider: the key typed in the form, else their saved key,
         else the platform key. {"models", "source": "live"|"fallback", "error"}."""
@@ -252,8 +280,7 @@ class AIEngine:
             raise AIError(f"Unknown provider: {provider}")
         sec = secret.strip()
         if not sec:
-            row = next((r for r in self.db.list_ai_credentials(user["id"]) if r["provider"] == provider), None)
-            sec = (self._decrypt_cred(user["id"], provider, row["secret_enc"]) if row else None) or self.settings.platform_key(provider)
+            sec = self.saved_secret(user, provider) or self.settings.platform_key(provider)
         fallback = list(PROVIDERS[provider].get("models") or [])
         if not sec:
             return {"models": fallback, "source": "fallback", "error": "Add a key to see the models it can use."}
@@ -308,7 +335,10 @@ class AIEngine:
                 "No AI provider is configured. Add a Claude Token, Anthropic, OpenAI, OpenRouter, or Gemini key in Settings."
             )
         errors: list[str] = []
+        refused: set[tuple[str, str]] = set()   # (provider, source) whose key was refused: its other models won't work
         for provider, secret, model, _source in candidates:
+            if (provider, _source) in refused:
+                continue
             try:
                 data = self.run_json_with_secret(provider, secret, model, prompt, schema, timeout=timeout)
                 self.db.record_ai_usage(
@@ -323,7 +353,9 @@ class AIEngine:
                 return data, provider, model
             except Exception as exc:
                 err = str(exc)[:300]
-                errors.append(f"{provider}: {err}")
+                errors.append(f"{provider} {model}: {err}")
+                if _key_refused(err):
+                    refused.add((provider, _source))
                 self.db.record_ai_usage(
                     user_id=user["id"],
                     provider=provider,
@@ -337,24 +369,28 @@ class AIEngine:
         raise AIError("All AI providers failed: " + " | ".join(errors))
 
     def test_credential(self, provider: str, secret: str, model: str = "") -> dict[str, Any]:
+        """Try every model in the order with one tiny request each; says which work."""
         err = validate_credential(provider, secret, model)
         if err:
             raise AIError(err)
-        m = model.strip() or PROVIDERS[provider]["default_model"]
         schema = {
             "type": "object",
             "properties": {"ok": {"type": "boolean"}, "greeting": {"type": "string"}},
             "required": ["ok", "greeting"],
         }
-        data = self.run_json_with_secret(
-            provider,
-            secret.strip(),
-            m,
-            'Return {"ok": true, "greeting": "connected"}',
-            schema,
-            timeout=30.0,
-        )
-        return {"ok": bool(data.get("ok", True)), "provider": provider, "model": m, "response": data}
+        results = []
+        for m in model_chain(model, PROVIDERS[provider]["default_model"]):
+            try:
+                self.run_json_with_secret(provider, secret.strip(), m, 'Return {"ok": true, "greeting": "connected"}', schema, timeout=30.0)
+                results.append({"model": m, "ok": True, "error": ""})
+            except Exception as exc:
+                results.append({"model": m, "ok": False, "error": str(exc)[:200]})
+                if _key_refused(str(exc)):
+                    raise AIError(str(exc)[:300]) from exc
+        good = [r["model"] for r in results if r["ok"]]
+        if not good:
+            raise AIError("No model worked: " + " · ".join(f"{r['model']}: {r['error']}" for r in results)[:500])
+        return {"ok": True, "provider": provider, "model": good[0], "results": results}
 
     # ---------- Provider implementations ----------
 

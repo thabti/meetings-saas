@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from pydantic import BaseModel, Field
 
 from saas import __version__
-from saas.ai_engine import AIEngine, AIError, PROVIDERS, validate_credential
+from saas.ai_engine import AIEngine, AIError, PROVIDERS, model_chain, validate_credential, validate_models
 from saas.cli_agent import MEETINGS_SYNC_PY, render_install_script
 from saas.config import Settings, load_settings
 from saas.crypto import SecretBox, generate_token, hash_token
@@ -712,16 +712,25 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         database: Database = Depends(get_db),
         ai: AIEngine = Depends(get_ai),
     ):
-        err = validate_credential(body.provider, body.secret, body.model)
-        if err:
-            raise HTTPException(status_code=400, detail=err)
-        v = get_current_vault()
-        enc = v.encrypt_str("ai_credentials", body.provider, body.secret.strip()) if (v and v.user_id == str(user["id"])) else box.encrypt(body.secret.strip())
+        models = ",".join(model_chain(body.model, PROVIDERS.get(body.provider, {}).get("default_model", "")))
+        existing = next((r for r in database.list_ai_credentials(user["id"]) if r["provider"] == body.provider), None)
+        if not body.secret.strip() and existing:
+            # only the model order changed: keep the stored (encrypted) key as it is
+            err = validate_models(body.model)
+            if err:
+                raise HTTPException(status_code=400, detail=err)
+            enc = existing["secret_enc"]
+        else:
+            err = validate_credential(body.provider, body.secret, body.model)
+            if err:
+                raise HTTPException(status_code=400, detail=err)
+            v = get_current_vault()
+            enc = v.encrypt_str("ai_credentials", body.provider, body.secret.strip()) if (v and v.user_id == str(user["id"])) else box.encrypt(body.secret.strip())
         database.upsert_ai_credential(
             user_id=user["id"],
             provider=body.provider,
             secret_enc=enc or "",
-            model=body.model.strip() or PROVIDERS[body.provider]["default_model"],
+            model=models,
             label=body.label.strip(),
         )
         return {"ok": True, "providers": ai.provider_status(user)}
@@ -742,8 +751,11 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         _user: dict[str, Any] = Depends(require_user),
         ai: AIEngine = Depends(get_ai),
     ):
+        secret = body.secret
+        if not secret.strip():   # no new key typed: test the saved one
+            secret = ai.saved_secret(_user, body.provider) or ""
         try:
-            return ai.test_credential(body.provider, body.secret, body.model)
+            return ai.test_credential(body.provider, secret, body.model)
         except AIError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

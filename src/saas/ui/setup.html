@@ -212,6 +212,15 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
   .boxhd { flex-direction: column; gap: 6px; }
   .nav { position: sticky; bottom: 0; background: var(--surface); margin: 20px -18px -20px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); border-radius: 0 0 16px 16px; }
 }
+.mch { display: grid; gap: 4px; }
+.mch-row { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12.5px; }
+.mch-n { flex: none; width: 66px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.mch-row:first-child .mch-n { color: var(--accent); }
+.mch-m { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mch-m em { font-style: normal; font-family: inherit; color: var(--amber, #c27c0e); font-size: 11px; }
+.mch-b { flex: none; width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text-2, var(--text)); cursor: pointer; font-size: 12px; line-height: 1; }
+.mch-b:hover:not(:disabled) { background: var(--soft, #f3f1ec); } .mch-b:disabled { opacity: .3; cursor: default; }
+select.mch-add { margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -584,35 +593,50 @@ function renderProg() {
 }
 
 let OPEN_PROV = '';
-/* the models a key can actually use, asked from the provider (POST /api/ai/models) */
-const LIVE_MODELS = {};
-const modelOpts = (pid, cur, fallback) => {
-  const x = LIVE_MODELS[pid], live = x?.source === 'live' ? x.models : null, base = live || fallback;
-  const gone = live && cur && !live.includes(cur);
-  return (cur && !base.includes(cur) ? [cur, ...base] : base).map(m =>
-    `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)}${gone && m === cur ? ' (not available to this key)' : ''}</option>`).join('');
-};
+const LIVE_MODELS = {};   // pid -> {models, source: 'live'|'fallback', error, loading}: what the key can use (POST /api/ai/models)
+const CHAIN = {};         // pid -> the models being edited, in order: Main first, then fallbacks tried when one fails
+const provOf = pid => ((ME_DATA?.ai_providers) || []).find(x => (x.provider || x.id) === pid) || {};
+const liveList = pid => LIVE_MODELS[pid]?.source === 'live' ? LIVE_MODELS[pid].models : null;
+const chainOf = pid => CHAIN[pid] ||= [...(provOf(pid).model_chain || [provOf(pid).model || provOf(pid).default_model].filter(Boolean))];
 const modelHint = pid => { const x = LIVE_MODELS[pid];
   return !x ? '' : x.loading ? 'Loading models from your key…' : x.source === 'live' ? `${x.models.length} models available to your key` : (x.error || ''); };
+function chainHtml(pid) {
+  const ch = chainOf(pid), live = liveList(pid), all = live || (provOf(pid).models || []), P = esc(pid);
+  const btn = (act, i, on, t, l) => `<button type="button" class="mch-b" data-mch="${act}" data-pid="${P}" data-i="${i}" ${on ? '' : 'disabled'} title="${t}">${l}</button>`;
+  const rows = ch.map((m, i) => `<div class="mch-row"><span class="mch-n">${i ? 'Fallback ' + i : 'Main'}</span>
+    <span class="mch-m">${esc(m)}${live && !live.includes(m) ? ' <em>not available to this key</em>' : ''}</span>
+    ${btn('up', i, i > 0, 'Try earlier', '↑')}${btn('down', i, i < ch.length - 1, 'Try later', '↓')}${btn('del', i, ch.length > 1, 'Remove', '✕')}</div>`).join('');
+  const rest = all.filter(m => !ch.includes(m));
+  const add = ch.length < 5 && rest.length ? `<select class="mch-add" data-mch-add="${P}"><option value="">${ch.length ? '+ Add a fallback model…' : '+ Choose a model…'}</option>${rest.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}</select>` : '';
+  return `${rows}${add}<input type="hidden" data-pmod="${P}" value="${esc(ch.join(','))}">`;
+}
+function paintChain(pid) {
+  const box = document.querySelector(`[data-mch-box="${pid}"]`); if (box) box.innerHTML = chainHtml(pid);
+  const h = document.querySelector(`[data-pmhint="${pid}"]`); if (h) h.textContent = modelHint(pid);
+}
 async function loadModels(pid, secret) {
   const ticket = (LIVE_MODELS[pid] = {...(LIVE_MODELS[pid] || {}), loading: true});
-  const paintHint = () => { const h = document.querySelector(`[data-pmhint="${pid}"]`); if (h) h.textContent = modelHint(pid); };
-  paintHint();
+  paintChain(pid);
   let r = {};
-  try { r = await (await fetch('/api/ai/models', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({provider: pid, secret: secret || ''})})).json(); }
+  try { r = await (await ((u, b) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(b)}))('/api/ai/models', {provider: pid, secret: secret || ''})).json(); }
   catch { r = {models: [], source: 'fallback', error: 'Couldn’t reach the server'}; }
-  if (LIVE_MODELS[pid] !== ticket) return;
+  if (LIVE_MODELS[pid] !== ticket) return;   // a newer request replaced this one
   LIVE_MODELS[pid] = {models: r.models || [], source: r.source || 'fallback', error: r.error || '', loading: false};
-  const sel = document.querySelector(`[data-pmod="${pid}"]`), p = (ME_DATA?.ai_providers || []).find(x => (x.provider || x.id) === pid) || {};
-  if (sel) { let cur = sel.value || p.model || '';
-    if (LIVE_MODELS[pid].source === 'live' && !p.model && !LIVE_MODELS[pid].models.includes(cur)) cur = LIVE_MODELS[pid].models[0] || cur;
-    sel.innerHTML = modelOpts(pid, cur, p.models || []); }
-  paintHint();
+  const p = provOf(pid), live = liveList(pid), ch = chainOf(pid);
+  // still on the built-in default and the key doesn't offer it (renamed or retired): start from the newest it has
+  if (live && live.length && ch.length === 1 && ch[0] === p.default_model && !live.includes(ch[0])) CHAIN[pid] = [live[0]];
+  paintChain(pid);
 }
+document.addEventListener('click', e => { const b = e.target.closest('[data-mch]'); if (!b) return;
+  const pid = b.dataset.pid, i = +b.dataset.i, ch = chainOf(pid), j = b.dataset.mch === 'up' ? i - 1 : i + 1;
+  if (b.dataset.mch === 'del') ch.splice(i, 1); else if (j >= 0 && j < ch.length) [ch[i], ch[j]] = [ch[j], ch[i]];
+  paintChain(pid); });
+document.addEventListener('change', e => { const s = e.target.closest?.('[data-mch-add]'); if (!s || !s.value) return;
+  chainOf(s.dataset.mchAdd).push(s.value); paintChain(s.dataset.mchAdd); });
 let modelTimer = null;
 document.addEventListener('input', e => { const inp = e.target.closest?.('[data-psec]'); if (!inp) return;
   clearTimeout(modelTimer); const v = inp.value.trim();
-  if (v.length >= 20) modelTimer = setTimeout(() => loadModels(inp.dataset.psec, v), 700); });
+  if (v.length >= 20) modelTimer = setTimeout(() => loadModels(inp.getAttribute('data-psec'), v), 700); });
 function provIcon(pid) {
   if (pid === 'claude_token' || pid === 'anthropic') return '<img src="/logos/claude.svg" alt="">';
   if (pid === 'openai') return '<img src="/logos/codex.svg" alt="">';
@@ -629,7 +653,6 @@ function renderProviders() {
       : (p.platform_available ? '✓ Included (Platform)' : 'Not set');
     const pillCls = p.user_configured ? 'ok' : '';
     const btnLbl = isOpen ? 'Close' : (p.user_configured ? 'Edit' : p.platform_available ? 'Use my key' : 'Add key');
-    const curModel = p.model || p.default_model || '';
     return `
     <div class="prov ${isOpen ? 'open' : ''}">
       <div class="prov-hd">
@@ -647,8 +670,8 @@ function renderProviders() {
             <input type="password" data-psec="${esc(pid)}" autocomplete="off" spellcheck="false" placeholder="${esc(p.placeholder || 'Paste key or token')}">
           </div>
           <div class="prov-field">
-            <label><span>Model</span><span class="small muted" style="font-weight:400" data-pmhint="${esc(pid)}">${esc(modelHint(pid))}</span></label>
-            <select data-pmod="${esc(pid)}">${modelOpts(pid, curModel, Array.isArray(p.models) ? p.models : [])}</select>
+            <label><span>Models, in order</span><span class="small muted" style="font-weight:400" data-pmhint="${esc(pid)}">${esc(modelHint(pid) || 'The next one is tried if a model fails')}</span></label>
+            <div class="mch" data-mch-box="${esc(pid)}">${chainHtml(pid)}</div>
           </div>
         </div>
         <div class="acts">
@@ -756,6 +779,7 @@ $('#provList').addEventListener('click', async e => {
   if (tog) {
     const id = tog.dataset.ptog;
     OPEN_PROV = OPEN_PROV === id ? '' : id;
+    if (OPEN_PROV) delete CHAIN[OPEN_PROV];   // start from the saved order
     renderProviders();
     if (OPEN_PROV) { document.querySelector(`[data-psec="${OPEN_PROV}"]`)?.focus();
       if (!LIVE_MODELS[OPEN_PROV]?.loading && LIVE_MODELS[OPEN_PROV]?.source !== 'live') loadModels(OPEN_PROV, ''); }
@@ -769,13 +793,13 @@ $('#provList').addEventListener('click', async e => {
     const sec = document.querySelector(`[data-psec="${id}"]`).value.trim();
     const mod = document.querySelector(`[data-pmod="${id}"]`).value.trim();
     const msg = document.querySelector(`[data-pmsg="${id}"]`);
-    if (!sec) { msg.textContent = 'Paste a key first.'; return; }
+    if (!sec && !provOf(id).user_configured) { msg.textContent = 'Paste a key first.'; return; }
     save.disabled = true; msg.textContent = 'Saving…';
     try {
       const r = await fetch('/api/ai/credentials', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({provider: id, secret: sec, model: mod})});
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.detail || 'Could not save');
-      msg.textContent = 'Saved ✓';
+      msg.textContent = 'Saved ✓'; delete CHAIN[id];
       await refreshMe();
     } catch (ex) { msg.textContent = ex.message; }
     finally { save.disabled = false; }
@@ -784,13 +808,13 @@ $('#provList').addEventListener('click', async e => {
     const sec = document.querySelector(`[data-psec="${id}"]`).value.trim();
     const mod = document.querySelector(`[data-pmod="${id}"]`).value.trim();
     const msg = document.querySelector(`[data-pmsg="${id}"]`);
-    if (!sec) { msg.textContent = 'Paste a key to test.'; return; }
+    if (!sec && !provOf(id).user_configured) { msg.textContent = 'Paste a key to test.'; return; }
     test.disabled = true; msg.textContent = 'Testing…';
     try {
       const r = await fetch('/api/ai/credentials/test', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({provider: id, secret: sec, model: mod})});
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.detail || 'Test failed');
-      msg.textContent = `Connected ✓ (${j.model || mod || id})`;
+      msg.textContent = (j.results || []).map(x => `${x.ok ? '✓' : '✗'} ${x.model}${x.ok ? '' : ` (${x.error.slice(0, 80)})`}`).join(' · ') || `Connected ✓ (${j.model || id})`;
     } catch (ex) { msg.textContent = ex.message; }
     finally { test.disabled = false; }
   } else if (del) {
