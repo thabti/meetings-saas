@@ -86,6 +86,23 @@ a { color: inherit; }
 .ai-msg.ok { display: block; background: #edf6ef; color: #1f6b3d; }
 .ai-msg.err { display: block; background: #fdecea; color: #9a2f1d; }
 .ai-msg.info { display: block; background: var(--soft); color: var(--text-2); }
+.graph-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; align-items: start; margin-top: 14px; }
+@media (max-width: 960px) { .graph-wrap { grid-template-columns: 1fr; } }
+.graph-stage { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; height: min(68vh, 620px); min-height: 440px; }
+.graph-stage svg { width: 100%; height: 100%; display: block; cursor: grab; }
+.graph-stage svg:active { cursor: grabbing; }
+.graph-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.graph-bar .sp { flex: 1; }
+.gchip { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 550; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+.gchip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.gchip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.graph-side { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.graph-side h3 { margin: 0 0 6px; font-size: 15px; line-height: 1.35; }
+.graph-stat { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
+.graph-stat > div { background: var(--soft); border-radius: 9px; padding: 8px 10px; }
+.graph-stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.graph-stat span { font-size: 11.5px; color: var(--muted); }
+.tokbox { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; font: 12.5px/1.5 var(--mono); word-break: break-all; }
 .bklist { border: 1px solid var(--line); border-radius: 10px; margin-top: 12px; background: var(--surface); }
 .bkrow { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--line-2); font-size: 13px; } .bkrow:first-child { border-top: 0; }
 .bkrow .bd { font-weight: 550; min-width: 110px; } .bkrow .muted { flex: 1; }
@@ -1231,6 +1248,82 @@ mark.hl { cursor: pointer; }
 #projectDialog input:read-only { background:var(--soft); }
 .pgr { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 8px 0 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pgr span { margin-right: 6px; } .pgr button { width: 24px; height: 24px; border-radius: 6px; color: var(--text-2); display: grid; place-items: center; } .pgr button:hover:not(:disabled) { background: var(--soft-2); color: var(--text); } .pgr button:disabled { opacity: .35; cursor: default; }
+
+/* ---------- Cloud SaaS Visual Identity, Calendar, Sidebar & Settings Overhaul ---------- */
+:root { --side-w: 306px; --hour: 42px; }
+.side { width: var(--side-w); padding: 16px 14px; }
+
+/* Sidebar & Icons */
+.top { width: 232px; }
+.brand { gap: 9px; font-weight: 700; font-size: 15.5px; letter-spacing: -0.02em; }
+.brand img { width: 24px; height: 24px; border-radius: 7px; }
+.brand-badge { font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 1.5px 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); margin-left: 2px; }
+.tabs button, .navbtn, .refresh > button:first-child { padding: 8px 11px; border-radius: 9px; gap: 10px; font-size: 13.5px; transition: background .12s, color .12s, box-shadow .12s; }
+.tabs button svg, .navbtn svg, .refresh > button:first-child svg { width: 17px; height: 17px; stroke-width: 1.85; flex: none; opacity: .78; transition: opacity .12s, color .12s; }
+.tabs button:hover svg, .navbtn:hover svg, .tabs button.on svg, .navbtn.on svg { opacity: 1; }
+.tabs button.on, .navbtn.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(24,20,10,.07), inset 0 0 0 1px var(--line); position: relative; }
+.tabs button.on::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.tabs button.on svg { color: var(--accent); }
+.search input { height: 34px; border-radius: 9px; font-size: 13px; }
+#saasAddNoteBtn { background: var(--ink); color: #fff; font-weight: 550; margin-bottom: 4px; }
+#saasAddNoteBtn svg { opacity: 1; color: #fff; }
+#saasAddNoteBtn:hover { background: #2c2a26; color: #fff; }
+
+/* Bigger, more readable Meetings Display */
+.main h1 { font-size: 27px; letter-spacing: -0.025em; line-height: 1.22; }
+.tldr { padding: 18px 20px; border-radius: 13px; box-shadow: 0 2px 10px -6px rgba(30,24,10,.1); }
+.doc { font-size: 15px; line-height: 1.65; }
+.mrow { padding: 12px 14px; border-radius: 10px; transition: background .12s, border-color .12s; }
+.mrow .nm { font-size: 14.5px; font-weight: 600; }
+.dstrip { padding: 8px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); margin-bottom: 18px; }
+
+/* Projects, Timeline, Actions, Ask polish */
+.pcard, .bcard { border-radius: 13px; transition: transform .14s, box-shadow .14s, border-color .14s; }
+.pcard:hover { transform: translateY(-1px); box-shadow: 0 8px 22px -14px rgba(30,24,10,.2); border-color: #cfc8ba; }
+.act { padding: 10px 10px; border-radius: 9px; transition: background .1s; }
+.act:hover { background: var(--soft); }
+.askbar { border-radius: 13px; padding: 8px 10px; box-shadow: 0 4px 16px -10px rgba(30,24,10,.14); }
+.askbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* Calendar Overhaul (Day / Week / Month + Empty State) */
+.cal-month-lbl { font-size: 12.5px; font-weight: 600; color: var(--text-2); margin: 4px 0 6px; letter-spacing: -0.01em; }
+.cal-day-hd { display: flex; align-items: center; gap: 6px; padding: 6px 8px; margin: 6px 0 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-2); font-size: 12.5px; font-weight: 600; color: var(--text); }
+.cal-day-hd > span:first-of-type { flex: 1; text-align: center; }
+.cal-cnt { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--soft); color: var(--muted); font-variant-numeric: tabular-nums; }
+.nav.on { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 600; }
+.nav.on:hover { background: #2c2a26; color: #fff; }
+.strip button.has .dots i { background: var(--accent); opacity: .75; }
+.strip .sel .dots i { background: var(--ink); opacity: 1; }
+.mgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 6px 0 10px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 11px; }
+.mwd { text-align: center; font-size: 10px; font-weight: 600; color: var(--muted); padding: 2px 0 4px; }
+.mcell { position: relative; height: 30px; border-radius: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; color: var(--text); transition: background .1s; }
+.mcell:hover { background: var(--soft); }
+.mcell.out { color: var(--muted); opacity: .45; }
+.mcell.today { color: var(--accent); font-weight: 700; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
+.mcell.sel { background: var(--ink); color: #fff; font-weight: 650; }
+.mcell .mdot { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); position: absolute; bottom: 3px; }
+.mcell.sel .mdot { background: #fff; }
+.ev { box-shadow: 0 1px 3px rgba(20,16,8,.06); transition: transform .1s, box-shadow .1s, border-color .1s; }
+.ev:hover { transform: translateY(-1px); box-shadow: 0 4px 10px -4px rgba(20,16,8,.18); }
+.now::before { content: ''; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.cal-empty { display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; padding: 22px 14px; margin-top: 8px; border-radius: 11px; background: var(--surface); border: 1px dashed var(--line); color: var(--muted); font-size: 12.5px; }
+.cal-empty svg { width: 24px; height: 24px; opacity: .55; margin-bottom: 2px; }
+.cal-empty b { color: var(--text); font-weight: 600; font-size: 13px; }
+.empty-day-card { max-width: 560px; margin: 48px auto; padding: 36px 28px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 28px -18px rgba(30,24,10,.16); }
+.empty-day-ico { width: 52px; height: 52px; border-radius: 14px; background: var(--soft); border: 1px solid var(--line); color: var(--accent); display: inline-grid; place-items: center; margin-bottom: 14px; }
+.empty-day-ico svg { width: 26px; height: 26px; }
+.empty-day-card h1 { font-size: 24px; margin: 0 0 6px; }
+.empty-day-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
+
+/* Cloud SaaS Settings Overhaul */
+.set-hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 16px 0 22px; max-width: 860px; }
+.set-kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.set-kpi .k { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.set-kpi .v { font-size: 16px; font-weight: 650; color: var(--text); display: flex; align-items: center; gap: 6px; }
+.set-kpi .s { font-size: 12px; color: var(--muted); }
+.set-card { background: var(--surface); border: 1px solid var(--line); border-radius: 13px; padding: 16px 18px; margin-top: 16px; max-width: 860px; }
+.set-card .label { margin: 0 0 6px; }
+.set-card .setrow:last-child { border-bottom: 0; padding-bottom: 2px; }
 </style>
 </head>
 <body>
@@ -1264,7 +1357,7 @@ mark.hl { cursor: pointer; }
 </dialog>
 <div class="app">
   <aside class="top" id="nav">
-    <div class="navhd"><div class="brand"><img src="/logo.svg" alt=""><span>Meetings</span></div>
+    <div class="navhd"><div class="brand"><img src="/logo.svg" alt=""><span>Meetings</span><span class="brand-badge lbl">Cloud</span></div>
       <div class="hnav"><button data-hback title="Back (⌘[)" aria-label="Back" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><button data-hfwd title="Forward (⌘])" aria-label="Forward" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></div></div>
     <div class="search"><svg class="sic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Search…" autocomplete="off" title="Search notes, transcripts, emails (⌘K)"><kbd>⌘K</kbd><div class="results" id="results" hidden></div></div>
     <nav class="tabs">
@@ -1272,6 +1365,7 @@ mark.hl { cursor: pointer; }
       <button data-tab="meetings" title="Meetings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><span class="lbl">Meetings</span></button>
       <button data-tab="timeline" title="Timeline (meetings, emails, files, calendar)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><circle cx="12" cy="7" r="2"/><circle cx="12" cy="17" r="2"/><path d="M14 7h6M4 17h6"/></svg><span class="lbl">Timeline</span></button>
       <button data-tab="projects" title="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lbl">Projects</span></button>
+      <button data-tab="graph" title="Mind Map &amp; Semantic Graph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M9.6 10.2 6.6 7.4M14.4 10.2l3-2.8M9.6 13.8l-3 2.8M14.4 13.8l3 2.8"/></svg><span class="lbl">Mind Map</span></button>
       <button data-tab="ask" title="Ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="lbl">Ask</span></button>
       <button data-tab="actions" title="Actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/></svg><span class="lbl">Actions</span><span class="count" id="mine-n" hidden></span></button>
     </nav>
@@ -1459,7 +1553,7 @@ function meetNavList() {
   return [...notes, ...upcoming].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start) || (a.kind === 'note' ? -1 : 1));
 }
 function meetNavAt() { const l = meetNavList(); return {l, i: S.sel ? l.findIndex(x => x.kind === S.sel.kind && x.id === S.sel.id) : -1}; }
-function meetGo(x) { if (!x) return; S.tab = 'meetings'; S.sel = {kind: x.kind, id: x.id}; S.day = x.date; render(); $('#main').scrollTop = 0; }
+function meetGo(x) { if (!x) return; S.emptyDay = null; S.tab = 'meetings'; S.sel = {kind: x.kind, id: x.id}; S.day = x.date; render(); $('#main').scrollTop = 0; }
 function meetStep(d) { const {l, i} = meetNavAt(); meetGo(l[i < 0 ? (d > 0 ? 0 : l.length - 1) : i + d]); }
 function lastMeeting() { const now = nowHM(); meetGo(chrono().filter(m => m.date < D.today || (m.date === D.today && (m.start || '') <= now)).map(m => ({kind: 'note', id: m.id, date: m.date})).pop()); }
 function meetTitle(x) { const o = x && (x.kind === 'note' ? noteById(x.id) : evById(x.id)); return o ? `${o.title} · ${fmt(pd(o.date), {weekday: 'short', day: 'numeric'})} ${o.start || ''}`.trim() : ''; }
@@ -1469,6 +1563,17 @@ function meetDay(d) {  // first meeting of the previous / next day that has meet
   if (k >= 0 && k < days.length) meetGo(l.find(x => x.date === days[k]));
 }
 function dayStrip() {  // meetings view: that day's meetings as chips under the top bar, the current one highlighted
+  if (S.emptyDay) {
+    const isToday = S.emptyDay === D.today;
+    const dayLbl = isToday ? 'Today' : S.emptyDay === iso(addDays(pd(D.today), -1)) ? 'Yesterday' : S.emptyDay === iso(addDays(pd(D.today), 1)) ? 'Tomorrow' : fmt(pd(S.emptyDay), {weekday: 'short', day: 'numeric', month: 'short'});
+    const prevD = iso(addDays(pd(S.emptyDay), -1)), nextD = iso(addDays(pd(S.emptyDay), 1));
+    return `<nav class="dstrip" aria-label="Meetings of the day">
+      <button class="dsa" data-day="${esc(prevD)}" title="Previous day" aria-label="Previous day">‹</button>
+      <button class="dsd ${isToday ? 'today' : ''}" data-day="${esc(S.emptyDay)}">${esc(dayLbl)}<span>0 meetings</span></button>
+      <div class="dsl"><span class="muted small" style="padding:0 10px">No meetings scheduled</span></div>
+      <button class="dsa" data-day="${esc(nextD)}" title="Next day" aria-label="Next day">›</button>
+      <button class="btn2 dstd" data-gotoday ${isToday ? 'disabled' : ''} title="Jump to Today (T)">Today</button></nav>`;
+  }
   const {l, i} = meetNavAt(), x = l[i];
   if (!x) return '';
   const day = l.filter(y => y.date === x.date), prev = l[i - 1], next = l[i + 1], isToday = x.date === D.today;
@@ -1501,9 +1606,15 @@ function stripCenter() {
   l.onscroll = () => { stripAt.left = l.scrollLeft; };
 }
 function goToday() {
-  const m = defaultSel();
   S.day = D.today; S.tab = 'meetings';
-  if (m) S.sel = m;
+  const todayItems = itemsOn(D.today);
+  if (todayItems.length) {
+    S.emptyDay = null;
+    const m = defaultSel();
+    S.sel = (m && (m.kind === 'note' ? noteById(m.id)?.date : evById(m.id)?.date) === D.today) ? m : {kind: todayItems[0].kind, id: todayItems[0].id};
+  } else {
+    S.emptyDay = D.today;
+  }
   render(); $('#main').scrollTop = 0;
 }
 /* the series a meeting belongs to: the same or a very similar title, oldest first */
@@ -2710,9 +2821,29 @@ function viewEvent(e) {
     ${eventTabs(e, rel, carryAll, carry, desc)}`, eventChatKey(e), 'Ask about this meeting', MEET_MIN);
 }
 
+function viewEmptyDay(day) {
+  const isToday = day === D.today;
+  const label = fmt(pd(day), {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'});
+  const prevNote = chrono().filter(m => m.date < day).pop();
+  const nextEv = (D.events || []).filter(e => !e.all_day && e.date > day).sort((a, b) => (a.date + (a.start || '')).localeCompare(b.date + (b.start || '')))[0];
+  const nextNote = chrono().find(m => m.date > day);
+  const nextItem = nextEv && (!nextNote || nextEv.date <= nextNote.date) ? {kind: 'event', ...nextEv} : nextNote ? {kind: 'note', ...nextNote} : null;
+  return `${dayStrip()}
+    <div class="empty-day-card">
+      <div class="empty-day-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M9 15h6"/></svg></div>
+      <h1>${isToday ? 'No meetings today' : 'No meetings on this day'}</h1>
+      <p class="muted">${esc(label)} · Your schedule is clear.</p>
+      <div class="empty-day-acts">
+        ${prevNote ? `<button class="btn2" data-open="note:${esc(prevNote.id)}">‹ Last meeting: ${esc(prevNote.title)}</button>` : ''}
+        ${nextItem ? `<button class="btn2" data-open="${nextItem.kind}:${esc(nextItem.id)}">Next: ${esc(nextItem.title)} (${fmt(pd(nextItem.date), {month: 'short', day: 'numeric'})}) ›</button>` : ''}
+        <button class="btn2" data-saas-gsync>Sync Google Calendar</button>
+      </div>
+    </div>`;
+}
 function viewMeetings() {
+  if (S.emptyDay) return viewEmptyDay(S.emptyDay);
   if (!S.sel || (S.sel.kind === 'note' ? !noteById(S.sel.id) : !evById(S.sel.id))) S.sel = defaultSel();
-  if (!S.sel) return `<h1>No meetings yet</h1><p class="muted">Meetings appear here from Google Meet “Notes by Gemini”, your Drop folder, or Anarlog recordings.</p><p style="margin-top:12px"><a class="btn2" href="/setup#sources">Open Setup</a></p>`;
+  if (!S.sel) return `<h1>No meetings yet</h1><p class="muted">Meetings appear here from Google Meet “Notes by Gemini” or uploaded transcripts.</p><p style="margin-top:12px"><a class="btn2" href="/setup#sources">Open Setup</a></p>`;
   return S.sel.kind === 'note' ? viewNote(noteById(S.sel.id)) : viewEvent(evById(S.sel.id));
 }
 
@@ -4314,37 +4445,62 @@ function briefWeek() {
 const selected = it => S.sel && S.sel.kind === it.kind && S.sel.id === it.id;
 function side() {
   const sel = pd(S.day), ws = weekOf(sel), days = [...Array(7)].map((_, i) => addDays(ws, i)), isos = days.map(iso);
-  const strip = days.map((d, i) => `<button class="${isos[i] === D.today ? 'today' : ''} ${isos[i] === S.day ? 'sel' : ''}" data-day="${isos[i]}">
-      <span class="wd">${fmt(d, {weekday:'narrow'})}</span><span class="dn">${d.getDate()}</span><span class="dots">${'<i></i>'.repeat(Math.min(itemsOn(isos[i]).length, 3))}</span></button>`).join('');
+  const strip = days.map((d, i) => {
+    const cnt = itemsOn(isos[i]).length;
+    return `<button class="${isos[i] === D.today ? 'today' : ''} ${isos[i] === S.day ? 'sel' : ''} ${cnt ? 'has' : ''}" data-day="${isos[i]}" title="${fmt(d, {weekday:'short', month:'short', day:'numeric'})} · ${cnt} meeting${cnt === 1 ? '' : 's'}">
+      <span class="wd">${fmt(d, {weekday:'narrow'})}</span><span class="dn">${d.getDate()}</span><span class="dots">${'<i></i>'.repeat(Math.min(cnt, 3))}</span></button>`;
+  }).join('');
   let body = '';
-  if (S.panel === 'day') {
+  if (S.panel === 'month') {
+    const y = sel.getFullYear(), m = sel.getMonth(), first = new Date(y, m, 1), start = weekOf(first);
+    const cells = [...Array(42)].map((_, i) => addDays(start, i));
+    const wds = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    const grid = `<div class="mgrid">${wds.map(w => `<span class="mwd">${w}</span>`).join('')}${cells.map(d => {
+      const di = iso(d), cnt = itemsOn(di).length, out = d.getMonth() !== m;
+      return `<button class="mcell ${out ? 'out' : ''} ${di === D.today ? 'today' : ''} ${di === S.day ? 'sel' : ''} ${cnt ? 'has' : ''}" data-day="${di}" title="${fmt(d, {weekday:'short', month:'short', day:'numeric'})} · ${cnt} meeting${cnt === 1 ? '' : 's'}"><span>${d.getDate()}</span>${cnt ? `<i class="mdot"></i>` : ''}</button>`;
+    }).join('')}</div>`;
+    const dayItems = itemsOn(S.day);
+    const dayTitle = `${fmt(sel, {weekday:'short', month:'short', day:'numeric'})}${S.day === D.today ? ' · Today' : ''}`;
+    body += grid + `<div class="cal-day-hd"><span>${esc(dayTitle)}</span><span class="cal-cnt">${dayItems.length} meeting${dayItems.length === 1 ? '' : 's'}</span></div>`;
+    body += dayItems.length ? dayItems.map(agRow).join('') : `<div class="cal-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span>No meetings on this day</span></div>`;
+  } else if (S.panel === 'day') {
     const items = itemsOn(S.day), timed = items.filter(x => !x.all_day && x.start), allday = items.filter(x => x.all_day || !x.start);
+    const prevD = iso(addDays(sel, -1)), nextD = iso(addDays(sel, 1));
+    const dayTitle = `${fmt(sel, {weekday:'short', month:'short', day:'numeric'})}${S.day === D.today ? ' · Today' : ''}`;
+    body += `<div class="cal-day-hd"><button class="nav" data-day="${prevD}" aria-label="Previous day">‹</button><span>${esc(dayTitle)}</span><span class="cal-cnt">${items.length}</span><button class="nav" data-day="${nextD}" aria-label="Next day">›</button></div>`;
     body += briefDay(S.day);
     if (allday.length) body += `<div class="allday">${allday.map(agRow).join('')}</div>`;
-    if (!timed.length && !allday.length) body += `<div class="empty small" style="text-align:center">No meetings</div>`;
+    if (!timed.length && !allday.length) {
+      body += `<div class="cal-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><b>${S.day === D.today ? 'No meetings today' : 'No meetings'}</b><span>Your calendar is open for focused work.</span></div>`;
+    }
     if (timed.length) {
-      const HOUR = 40; let h0 = 8, h1 = 18;
+      const HOUR = 42; let h0 = 8, h1 = 18;
       const xs = timed.map(x => ({x, s: mins(x.start), e: mins(x.end) ?? mins(x.start) + 30})).sort((a, b) => a.s - b.s);
       xs.forEach(v => { h0 = Math.min(h0, Math.floor(v.s / 60)); h1 = Math.max(h1, Math.ceil(v.e / 60)); });
       let grp = [], gEnd = -1;
       const flush = () => { const lanes = []; grp.forEach(v => { let l = lanes.findIndex(e => e <= v.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = v.e; v.lane = l; }); grp.forEach(v => v.n = lanes.length); grp = []; };
       xs.forEach(v => { if (grp.length && v.s >= gEnd) flush(); grp.push(v); gEnd = Math.max(gEnd, v.e); }); flush();
       let lane = `<div class="lane" style="height:${(h1 - h0) * HOUR}px">`;
-      for (const v of xs) { const w = 100 / v.n, ht = Math.max(20, (v.e - v.s) / 60 * HOUR - 2), m = v.x.kind === 'note' ? noteById(v.x.id) : null;
+      for (const v of xs) {
+        const w = 100 / v.n, ht = Math.max(24, (v.e - v.s) / 60 * HOUR - 2), m = v.x.kind === 'note' ? noteById(v.x.id) : null;
+        const proj = v.x.kind === 'note' ? projOfMeeting(v.x.id) : eventProject(evById(v.x.id) || v.x);
+        const colStyle = proj ? `border-left-color:${esc(projColor(proj))};` : '';
         lane += `<button class="ev ${v.x.kind === 'note' ? 'note' : 'sched'} ${selected(v.x) ? 'sel' : ''}" data-open="${v.x.kind}:${esc(v.x.id)}" title="${esc(v.x.title)} · ${range(v.x)}"
-          style="top:${(v.s - h0 * 60) / 60 * HOUR + 1}px;height:${ht}px;left:calc(${w * v.lane}% + 3px);width:calc(${w}% - 5px)">
-          <b>${m && isNew(m) ? '<span class="new"></span>' : ''}${calendarProjectDots(v.x)}${esc(v.x.title)}</b>${ht > 34 ? `<span class="t">${range(v.x)}</span>` : ''}</button>`; }
+          style="${colStyle}top:${(v.s - h0 * 60) / 60 * HOUR + 1}px;height:${ht}px;left:calc(${w * v.lane}% + 3px);width:calc(${w}% - 5px)">
+          <b>${m && isNew(m) ? '<span class="new"></span>' : ''}${calendarProjectDots(v.x)}${esc(v.x.title)}</b>${ht > 34 ? `<span class="t">${range(v.x)}</span>` : ''}</button>`;
+      }
       if (S.day === iso(new Date())) { const nm = mins(nowHM()); if (nm >= h0 * 60 && nm <= h1 * 60) lane += `<div class="now" style="top:${(nm - h0 * 60) / 60 * HOUR}px"></div>`; }
-      body += `<div class="timeline"><div>${[...Array(h1 - h0)].map((_, i) => `<div class="hr">${i ? String(h0 + i).padStart(2,'0') + ':00' : ''}</div>`).join('')}</div>${lane}</div></div>`;
+      body += `<div class="timeline"><div>${[...Array(h1 - h0)].map((_, i) => `<div class="hr">${i ? String(h0 + i).padStart(2,'0') + ':00' : ''}</div>`).join('')}</div>${lane}</div>`;
     }
   } else {
     body += briefWeek();
     body += isos.map((di, i) => { const it = itemsOn(di); if (!it.length) return '';
-      return `<div class="ag-day ${di === D.today ? 'today' : ''}">${fmt(days[i], {weekday:'short', month:'short', day:'numeric'})}</div>${it.map(agRow).join('')}`; }).join('') || '<div class="empty small">No meetings this week</div>';
+      return `<div class="ag-day ${di === D.today ? 'today' : ''}">${fmt(days[i], {weekday:'short', month:'short', day:'numeric'})}${di === D.today ? ' · Today' : ''}</div>${it.map(agRow).join('')}`; }).join('') || `<div class="cal-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><b>No meetings this week</b><span>Switch weeks or sync Google Calendar.</span></div>`;
   }
-  return `<div class="sh"><div class="seg"><button data-panel="day" class="${S.panel === 'day' ? 'on' : ''}">Day</button><button data-panel="week" class="${S.panel === 'week' ? 'on' : ''}">Week</button></div>
-      <b></b><button class="nav" data-shift="-7" aria-label="Previous week">‹</button><button class="nav" data-day="${D.today}">Today</button><button class="nav" data-shift="7" aria-label="Next week">›</button></div>
-    <div class="muted small">${fmt(ws, {month:'long', year:'numeric'})}</div><div class="strip">${strip}</div>${body}`;
+  const shiftStep = S.panel === 'month' ? 30 : 7;
+  return `<div class="sh"><div class="seg"><button data-panel="day" class="${S.panel === 'day' ? 'on' : ''}">Day</button><button data-panel="week" class="${S.panel === 'week' ? 'on' : ''}">Week</button><button data-panel="month" class="${S.panel === 'month' ? 'on' : ''}">Month</button></div>
+      <b></b><button class="nav" data-shift="-${shiftStep}" aria-label="Previous">‹</button><button class="nav ${S.day === D.today ? 'on' : ''}" data-day="${D.today}">Today</button><button class="nav" data-shift="${shiftStep}" aria-label="Next">›</button></div>
+    <div class="cal-month-lbl">${fmt(S.panel === 'month' ? sel : ws, {month:'long', year:'numeric'})}</div>${S.panel === 'month' ? '' : `<div class="strip">${strip}</div>`}${body}`;
 }
 function agRow(x) {
   const m = x.kind === 'note' ? noteById(x.id) : null;
@@ -4917,49 +5073,62 @@ document.addEventListener('click', e => {
 });
 
 function viewSettings() {
-  const inApp = installed(), perm = 'Notification' in window ? Notification.permission : 'unsupported', mode = pref('badgeMode', 'actions');
-  const mine = D.meetings.reduce((n, m) => n + m.actions.filter(a => isMine(a) && !isDone(m, a)).length, 0), fresh = D.meetings.filter(isNew).length;
-  const permLine = !('setAppBadge' in navigator) ? '<span class="muted">This browser has no Dock badge. Use the installed Chrome app.</span>'
-    : perm === 'granted' ? '<span style="color:var(--green)">✓ Allowed</span>'
-    : perm === 'denied' ? '<span style="color:var(--amber)">Blocked.</span> Turn it on in <b>System Settings → Notifications → Meetings</b> (Allow notifications + Badge application icon), then reopen the app.'
-    : `<span class="muted">${inApp ? 'macOS asks the first time you click in the app.' : 'Only in the installed app.'}</span>${inApp ? ' <button class="btn2" data-askperm>Allow now</button>' : ''}`;
+  const saas = D?.saas || {}, u = saas.user || {}, g = saas.google || {}, uSet = u.settings || {};
+  const providers = saas.ai_providers || [];
+  const activeAI = providers.filter(p => p.configured);
   const row = (t, d, c) => `<div class="setrow"><div><div class="stt">${t}</div>${d ? `<div class="sdd">${d}</div>` : ''}</div><div class="sc">${c}</div></div>`;
   const gl = googleIssues(GST).reduce((a, x) => x.lvl === 'down' ? 'down' : x.lvl === 'warn' && a !== 'down' ? 'warn' : a, '');
-  const tabs = [['general', 'General'], ['setup', 'Setup & AI'], ['queue', 'Queue'], ['usage', 'Usage'], ['google', 'Google', gl], ['backup', 'Backup'], ['mcp', 'AI apps (MCP)']];
-  const tab = tabs.some(t => t[0] === S.stab) ? S.stab : 'general';
-  const pane = tab === 'queue' ? `<div id="queuePane">${queueTab()}</div>` : tab === 'usage' ? `<div id="usagePane">${usageSection()}</div>` : tab === 'google' ? googleSection(row) : tab === 'backup' ? backupSection() + nukeSection() : tab === 'mcp' ? mcpSection(row) : tab === 'setup' ? `${setupSection()}
-    <section class="setsec"><p class="label">Jira &amp; Confluence (optional)</p>
-      ${row('Atlassian site', 'Connect Jira &amp; Confluence search via Claude’s Atlassian connector. Leave blank to keep Jira off.',
-        `<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end">
-          <input id="atSite" value="${esc(SETST?.settings?.atlassian?.site || '')}" placeholder="https://your-team.atlassian.net" style="height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;width:220px">
-          <input id="atCid" value="${esc(SETST?.settings?.atlassian?.cloud_id || '')}" placeholder="Cloud ID (UUID)" style="height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;width:170px">
-          <button class="btn2" id="atSave">Save</button></div><div class="muted small" id="atMsg" style="margin-top:4px"></div>`)}
+  const tabs = [
+    ['general', 'Account & Preferences'],
+    ['setup', 'AI Providers'],
+    ['google', 'Google Workspace', gl],
+    ['agent', 'Sync & MCP'],
+    ['usage', 'Usage & Activity'],
+  ];
+  const aliasTab = S.stab === 'mcp' ? 'agent' : S.stab === 'queue' || S.stab === 'backup' ? 'usage' : S.stab;
+  const tab = tabs.some(t => t[0] === aliasTab) ? aliasTab : 'general';
+
+  const hero = `<div class="set-hero">
+    <div class="set-kpi">
+      <span class="k">Google Workspace</span>
+      <span class="v" style="color:${g.connected ? 'var(--green)' : 'var(--amber)'}">${g.connected ? '✓ Connected' : 'Not connected'}</span>
+      <span class="s">${g.connected ? `${(g.scopes || []).length} scopes · ${(D.events || []).length} calendar events` : 'Sign in with Google to sync'}</span>
+    </div>
+    <div class="set-kpi">
+      <span class="k">AI Engine</span>
+      <span class="v" style="color:${activeAI.length ? 'var(--green)' : 'var(--amber)'}">${activeAI.length ? `✓ ${activeAI.length} active` : 'Needs key'}</span>
+      <span class="s">${activeAI.length ? esc(activeAI[0].name + ' · ' + (activeAI[0].model || activeAI[0].default_model || '')) : 'Add Claude Opus 5.5 or API key'}</span>
+    </div>
+    <div class="set-kpi">
+      <span class="k">Meetings Cloud</span>
+      <span class="v">${(D.meetings || []).length} meetings</span>
+      <span class="s">${PROJ().length} projects · Neon PostgreSQL</span>
+    </div>
+  </div>`;
+
+  const accountPane = `${hero}
+    <section class="set-card"><p class="label">Profile</p>
+      ${row('Display name', 'Actions assigned to this name count as yours across Home and Actions.',
+        `<div style="display:flex;gap:6px;justify-content:flex-end;align-items:center">
+          <input id="saasProfName" value="${esc(u.name || ME || '')}" placeholder="Your name" style="height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;width:210px">
+          <button class="btn2" id="saasProfSave" style="background:var(--ink);color:#fff;border-color:var(--ink)">Save</button></div><div class="muted small" id="saasProfMsg" style="margin-top:4px"></div>`)}
+      ${row('Account email', 'Authenticated via Google OAuth 2.0.', `<b>${esc(u.email || '—')}</b>`)}
+      ${row('Quick setup', 'Re-run the guided onboarding wizard for Google Workspace and AI keys.', '<a class="btn2" href="/setup">Open Setup Wizard</a>')}
     </section>
-    <section class="setsec"><p class="label">Other</p>
-      ${row('Advanced settings', `Projects, hidden meetings and the rest live in <code>config.json</code> (${esc(D.mcp?.config || 'in the app folder')}), then Refresh.`, '')}
-      ${row('You', 'Actions owned by this name count as yours.', `<b>${esc(ME || 'not set')}</b>`)}
-    </section>` : `
-    <section class="setsec"><p class="label">Setup</p>
-      ${row('Setup', 'Your name and notes folder, note sources, Google, and the AI that writes summaries (an app you use, or an OpenRouter, Claude or OpenAI API key).', '<button class="btn2" data-stab="setup">Review setup</button>')}
+    <section class="set-card"><p class="label">Workspace &amp; Layout</p>
+      ${row('Sidebar', 'Expand or collapse the left navigation bar (⌘\\).', `<div class="seg">${[['', 'Expanded'], ['1', 'Collapsed']].map(([v, l]) => `<button data-navset="${v}" class="${(navC() ? '1' : '') === v ? 'on' : ''}">${l}</button>`).join('')}</div>`)}
+      ${row('Pinned actions', 'Maximum open actions pinned to the top of Actions.', `<div class="seg">${[1, 2, 3, 5, 8, 10].map(v => `<button data-pref="maxPins" data-v="${v}" class="${maxPins() === v ? 'on' : ''}">${v}</button>`).join('')}</div>`)}
+      ${row('Pinned projects', `Pinned projects appear in the sidebar and at the top of Projects.${(() => { const ps = PROJ().filter(p => p.manual?.pinned); return ps.length ? `<div class="pplist">${ps.map(p => `<span class="ppchip"><i class="psq" style="background:${esc(p.color || '#b9b3a6')}" data-pcolor="${esc(p.name)}" title="Change colour"></i>${esc(p.name)}<button class="more" data-pcunpin="${esc(p.name)}" title="Unpin">Unpin</button></span>`).join('')}</div>` : ''; })()}`, `<div class="seg">${[1, 2, 3, 5, 8, 10].map(v => `<button data-pref="maxProjPins" data-v="${v}" class="${maxProjPins() === v ? 'on' : ''}">${v}</button>`).join('')}</div>`)}
     </section>
-    <section class="setsec"><p class="label">Desktop app</p>
-      ${row('Meetings app', inApp ? 'You are using the installed app.' : 'Install the dashboard as an app with its own window and Dock icon.', inApp ? '<span style="color:var(--green)">✓ Installed</span>' : '<a class="btn2" href="/install" target="_blank">Install…</a>')}
-      ${row('Pinned actions', 'How many open actions you can pin to the top of Actions.', `<div class="seg">${[1, 2, 3, 5, 8, 10].map(v => `<button data-pref="maxPins" data-v="${v}" class="${maxPins() === v ? 'on' : ''}">${v}</button>`).join('')}</div>`)}
-      ${row('Pinned projects', `How many projects you can pin. Pinned projects sit at the top of Projects and in the sidebar, each with its own colour (click a colour to change it).${(() => { const ps = PROJ().filter(p => p.manual?.pinned); return ps.length ? `<div class="pplist">${ps.map(p => `<span class="ppchip"><i class="psq" style="background:${esc(p.color || '#b9b3a6')}" data-pcolor="${esc(p.name)}" title="Change colour"></i>${esc(p.name)}<button class="more" data-pcunpin="${esc(p.name)}" title="Unpin">Unpin</button></span>`).join('')}</div>` : ''; })()}`, `<div class="seg">${[1, 2, 3, 5, 8, 10].map(v => `<button data-pref="maxProjPins" data-v="${v}" class="${maxProjPins() === v ? 'on' : ''}">${v}</button>`).join('')}</div>`)}
-      ${row('Dock badge', 'The number on the Meetings icon in the Dock.', `<div class="seg">${[['actions', `My open actions · ${mine}`], ['new', `New meetings · ${fresh}`], ['off', 'Off']].map(([v, l]) => `<button data-pref="badgeMode" data-v="${v}" class="${mode === v ? 'on' : ''}">${l}</button>`).join('')}</div>`)}
-      ${row('Notification permission', 'macOS shows a Dock badge only when the app may send notifications.', permLine)}
-    </section>
-    <section class="setsec"><p class="label">Layout</p>
-      ${row('Sidebar', 'Also: Collapse at the bottom of the sidebar, or ⌘\\.', `<div class="seg">${[['', 'Expanded'], ['1', 'Collapsed']].map(([v, l]) => `<button data-navset="${v}" class="${(navC() ? '1' : '') === v ? 'on' : ''}">${l}</button>`).join('')}</div>`)}
-    </section>
-    ${categorySettings(row)}
-    <section class="setsec"><p class="label">About</p>
-      ${row('Meetings version', UPD.s?.available ? `Update available: <b>v${esc(UPD.s.latest)}</b>.` : UPD.s?.checked_at ? 'You are on the latest version.' : 'Installed dashboard version.',
-        `<span class="muted" id="setVer" style="margin-right:8px;font-variant-numeric:tabular-nums">${UPD.app || UPD.s?.current ? 'v' + esc(UPD.app || UPD.s.current) : '…'}</span><button class="btn2" id="chkUpd">Check for updates</button>`)}
-    </section>
-`;
-  const av = UPD.app || UPD.s?.current || '';
-  return `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h1>Settings</h1><span class="muted small" id="setHdrVer" style="font-variant-numeric:tabular-nums">${av ? 'v' + esc(av) : ''}</span></div>${tab === 'general' ? '<p class="muted" style="margin:4px 0 0">Display preferences saved in this browser / app window.</p>' : ''}
+    <section class="set-card">${categorySettings(row)}</section>`;
+
+  const pane = tab === 'setup' ? setupSection()
+    : tab === 'google' ? googleSection(row)
+    : tab === 'agent' ? `${syncAgentSection(row)}${mcpSection(row)}`
+    : tab === 'usage' ? `<div id="usagePane">${usageSection()}</div>`
+    : accountPane;
+
+  return `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h1>Settings</h1><span class="muted small">Meetings Cloud · Neon DB</span></div>
     <nav class="mtabs">${tabs.map(([k, l, w]) => `<button data-stab="${k}" class="${k === tab ? 'on' : ''}">${l}${w ? `<span class="sdot ${w}" title="Needs attention"></span>` : ''}</button>`).join('')}</nav>
     <div class="stabpane">${pane}</div>`;
 }
@@ -5332,7 +5501,8 @@ function render() {
   const act = document.activeElement, keep = {};
   document.querySelectorAll('#main textarea[id], #main input[id]:not([type=checkbox]):not([type=radio])').forEach(t => keep[t.id] = t.value);
   const focusId = act && act.id && act.closest && act.closest('#main') ? act.id : null, caret = focusId ? [act.selectionStart, act.selectionEnd] : null;
-  $('#main').innerHTML = topBar() + (S.tab === 'meetings' && S.sel ? dayStrip() : '') + (S.tab === 'actions' ? viewActions() : S.tab === 'home' ? (S.hv === 'decisions' ? viewDecisions() : S.hv === 'deps' ? viewDeps() : S.hv === 'people' ? viewPeople() : viewHome()) : S.tab === 'projects' ? viewProjects() : S.tab === 'ask' ? viewAsk() : S.tab === 'settings' ? viewSettings() : S.tab === 'timeline' ? viewTimeline() : viewMeetings());
+  $('#main').innerHTML = topBar() + (S.tab === 'meetings' && S.sel ? dayStrip() : '') + (S.tab === 'actions' ? viewActions() : S.tab === 'home' ? (S.hv === 'decisions' ? viewDecisions() : S.hv === 'deps' ? viewDeps() : S.hv === 'people' ? viewPeople() : viewHome()) : S.tab === 'projects' ? viewProjects() : S.tab === 'graph' ? viewGraph() : S.tab === 'ask' ? viewAsk() : S.tab === 'settings' ? viewSettings() : S.tab === 'timeline' ? viewTimeline() : viewMeetings());
+  if (S.tab === 'graph') setTimeout(mountGraphCanvas, 0);
   Object.entries(keep).forEach(([id, v]) => { const t = document.getElementById(id); if (t) t.value = v; });
   { const t = $('#addact'); if (t?.value) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px'; addPreview(); } }
   if (focusId) { const t = document.getElementById(focusId); if (t) { t.focus(); try { t.setSelectionRange(...caret); } catch (_) {} } }
@@ -5580,9 +5750,16 @@ document.addEventListener('click', e => {
   if (el.dataset.tab === 'settings') BK = null;
   if (el.dataset.tab === 'meetings') return goToday();   // Meetings always opens on today's meeting
   if (el.dataset.tab) { S.tab = el.dataset.tab; if (S.tab === 'projects') S.proj = null; if (S.tab === 'home') S.hv = 'brief'; }
-  else if (el.dataset.open) { const [kind, ...r] = el.dataset.open.split(':'); S.sel = {kind, id: r.join(':')}; S.tab = 'meetings';
+  else if (el.dataset.open) { const [kind, ...r] = el.dataset.open.split(':'); S.emptyDay = null; S.sel = {kind, id: r.join(':')}; S.tab = 'meetings';
     const x = kind === 'note' ? noteById(S.sel.id) : evById(S.sel.id); if (x) S.day = x.date; $('#q').value = ''; $('#main').scrollTop = 0; }
-  else if (el.dataset.day) S.day = el.dataset.day;
+  else if (el.dataset.day) {
+    S.day = el.dataset.day;
+    if (S.tab === 'meetings') {
+      const it = itemsOn(S.day);
+      if (it.length) { S.emptyDay = null; S.sel = {kind: it[0].kind, id: it[0].id}; }
+      else { S.emptyDay = S.day; }
+    }
+  }
   else if (el.dataset.shift) S.day = iso(addDays(pd(S.day), +el.dataset.shift));
   else if (el.dataset.panel) S.panel = el.dataset.panel;
   else if (el.dataset.mine) S.mine = el.dataset.mine === '1';
@@ -6502,6 +6679,22 @@ document.addEventListener('click', async e => {
     finally { gsync.disabled = false; gsync.textContent = 'Sync now'; }
     return;
   }
+  const profSave = e.target.closest('#saasProfSave');
+  if (profSave) {
+    const inp = document.getElementById('saasProfName');
+    const msg = document.getElementById('saasProfMsg');
+    const nm = inp?.value.trim() || '';
+    if (!nm) { if (msg) msg.textContent = 'Enter a display name.'; return; }
+    profSave.disabled = true;
+    try {
+      const r = await fetch('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: nm})});
+      if (!r.ok) throw new Error('Could not save');
+      if (msg) msg.textContent = 'Saved ✓';
+      await load();
+    } catch (ex) { if (msg) msg.textContent = ex.message; }
+    finally { profSave.disabled = false; }
+    return;
+  }
   const aiToggle = e.target.closest('[data-ai-toggle]');
   if (aiToggle) {
     const pid = aiToggle.dataset.aiToggle;
@@ -6578,6 +6771,214 @@ document.addEventListener('change', async e => {
     await fetch('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({use_platform_ai: e.target.checked})});
     await load();
   }
+});
+
+/* ---------- Knowledge Graph / Interactive Mind Map ---------- */
+let GDATA = null, GSEL = null;
+const GFILT = {project: true, meeting: true, person: true, decision: true, semantic: true};
+
+async function loadGraph(force = false) {
+  if (GDATA && !force) return;
+  try {
+    const r = await fetch('/api/graph');
+    if (r.ok) { GDATA = await r.json(); if (S.tab === 'graph') render(); }
+  } catch {}
+}
+
+function viewGraph() {
+  if (!GDATA) { setTimeout(() => loadGraph(true), 0); return '<h1>Mind Map</h1><p class="muted">Building semantic knowledge graph &amp; embeddings…</p>'; }
+  const st = GDATA.stats || {};
+  const chips = [
+    ['project', 'Projects', '#b4593c'],
+    ['meeting', 'Meetings', '#242421'],
+    ['person', 'People', '#3b6ea5'],
+    ['decision', 'Decisions', '#1f9d55'],
+    ['semantic', 'Semantic links', '#c27c0e'],
+  ];
+  const selNode = GSEL ? (GDATA.nodes || []).find(n => n.id === GSEL) : null;
+  const relEdges = selNode ? (GDATA.edges || []).filter(e => e.source === selNode.id || e.target === selNode.id) : [];
+  const nodeMap = new Map((GDATA.nodes || []).map(n => [n.id, n]));
+  const openBtn = selNode
+    ? (selNode.kind === 'meeting' || selNode.kind === 'decision'
+        ? `<button class="btn2" data-gjump-mtg="${esc(selNode.ref_id)}" style="width:100%;justify-content:center;background:var(--ink);color:#fff;border-color:var(--ink)">Open meeting →</button>`
+        : selNode.kind === 'project'
+          ? `<button class="btn2" data-gjump-proj="${esc(selNode.ref_id)}" style="width:100%;justify-content:center;background:var(--ink);color:#fff;border-color:var(--ink)">Open project →</button>`
+          : `<button class="btn2" data-gjump-person="${esc(selNode.ref_id)}" style="width:100%;justify-content:center;background:var(--ink);color:#fff;border-color:var(--ink)">View person →</button>`)
+    : '';
+
+  return `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div><h1>Mind Map</h1><p class="muted" style="margin:4px 0 0">Semantic knowledge graph connecting projects, meetings, people, and decisions.</p></div>
+      <div style="display:flex;gap:8px"><button class="btn2" id="gRebuildBtn">Rebuild embeddings</button><button class="btn2" id="gRefreshBtn">Refresh graph</button></div>
+    </div>
+    <div class="graph-bar">
+      ${chips.map(([k, lbl, col]) => `<button class="gchip ${GFILT[k] ? 'on' : ''}" data-gfilt="${k}"><i style="background:${col}"></i>${lbl}</button>`).join('')}
+      <span class="sp"></span>
+      <span class="muted small">Embeddings: <code>${esc(st.embedding_provider || 'local-semantic')}</code></span>
+    </div>
+    <div class="graph-wrap">
+      <div class="graph-stage" id="graphStage"><svg id="graphSvg" viewBox="0 0 920 580"></svg></div>
+      <aside class="graph-side">
+        <div class="graph-stat">
+          <div><b>${st.meetings || 0}</b><span>Meetings</span></div>
+          <div><b>${st.semantic_links || 0}</b><span>Auto links</span></div>
+          <div><b>${st.projects || 0}</b><span>Projects</span></div>
+          <div><b>${st.people || 0}</b><span>People</span></div>
+        </div>
+        ${selNode ? `
+          <p class="label">${esc(selNode.kind)}</p>
+          <h3>${esc(selNode.label)}</h3>
+          <p class="muted small" style="margin:0 0 12px">${esc(selNode.sub || '')}</p>
+          ${openBtn}
+          ${relEdges.length ? `<p class="label" style="margin-top:16px">Connected (${relEdges.length})</p>
+            <div style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto">${relEdges.slice(0, 12).map(ed => {
+              const other = nodeMap.get(ed.source === selNode.id ? ed.target : ed.source);
+              if (!other) return '';
+              return `<button class="more" data-gsel="${esc(other.id)}" style="text-align:left;padding:5px 7px;border-radius:7px;background:var(--soft);font-size:12.5px"><b>${esc(other.label)}</b>${ed.label ? `<span class="muted"> · ${esc(ed.label)}</span>` : ''}</button>`;
+            }).join('')}</div>` : ''}
+        ` : `<p class="label">Inspector</p><p class="muted small">Click any node to inspect its semantic links and related meetings. Drag nodes to rearrange, or double-click to open.</p>`}
+      </aside>
+    </div>`;
+}
+
+function mountGraphCanvas() {
+  const svg = $('#graphSvg');
+  if (!svg || !GDATA) return;
+  const W = 920, H = 580, cx = W / 2, cy = H / 2;
+  const nodes = (GDATA.nodes || []).filter(n => GFILT[n.kind]).map((n, i, arr) => {
+    const ring = n.kind === 'project' ? 95 : n.kind === 'meeting' ? 195 : n.kind === 'person' ? 255 : 230;
+    const ang = (i / Math.max(1, arr.length)) * Math.PI * 2;
+    return {...n, x: cx + Math.cos(ang) * ring, y: cy + Math.sin(ang) * ring, vx: 0, vy: 0};
+  });
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  const edges = (GDATA.edges || []).filter(e => byId.has(e.source) && byId.has(e.target) && (e.kind !== 'semantic' || GFILT.semantic));
+
+  // Fast 70-step force-directed relaxation for clean non-overlapping clusters
+  for (let step = 0; step < 70; step++) {
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      a.vx += (cx - a.x) * 0.006;
+      a.vy += (cy - a.y) * 0.006;
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j];
+        let dx = b.x - a.x, dy = b.y - a.y;
+        const d2 = Math.max(60, dx * dx + dy * dy);
+        const f = 1400 / d2;
+        const d = Math.sqrt(d2);
+        dx /= d; dy /= d;
+        a.vx -= dx * f; a.vy -= dy * f;
+        b.vx += dx * f; b.vy += dy * f;
+      }
+    }
+    for (const e of edges) {
+      const a = byId.get(e.source), b = byId.get(e.target);
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1, Math.hypot(dx, dy));
+      const ideal = e.kind === 'project' ? 110 : e.kind === 'semantic' ? 130 : 95;
+      const pull = (d - ideal) * 0.03;
+      const fx = (dx / d) * pull, fy = (dy / d) * pull;
+      a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+    }
+    for (const n of nodes) {
+      n.vx *= 0.82; n.vy *= 0.82;
+      n.x = Math.max(48, Math.min(W - 48, n.x + n.vx));
+      n.y = Math.max(36, Math.min(H - 36, n.y + n.vy));
+    }
+  }
+
+  const colOf = n => n.kind === 'project' ? (n.color || '#b4593c') : n.kind === 'meeting' ? '#242421' : n.kind === 'person' ? '#3b6ea5' : '#1f9d55';
+  const radOf = n => n.kind === 'project' ? 15 : n.kind === 'meeting' ? 10 : n.kind === 'person' ? 8 : 6.5;
+
+  svg.innerHTML = `<g class="g-edges">${edges.map(e => {
+    const a = byId.get(e.source), b = byId.get(e.target);
+    const isSem = e.kind === 'semantic';
+    const stroke = isSem ? '#c27c0e' : e.kind === 'project' ? (e.color || '#b4593c') : '#d5d2c9';
+    return `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${stroke}" stroke-opacity="${isSem ? '0.65' : '0.55'}" stroke-width="${isSem ? '1.8' : '1.2'}" ${isSem ? 'stroke-dasharray="5 4"' : ''}/>`;
+  }).join('')}</g><g class="g-nodes">${nodes.map(n => {
+    const r = radOf(n), c = colOf(n), sel = n.id === GSEL;
+    const lbl = n.label.length > 26 ? n.label.slice(0, 25) + '…' : n.label;
+    return `<g data-gnode="${esc(n.id)}" data-gkind="${esc(n.kind)}" data-gref="${esc(n.ref_id || '')}" style="cursor:pointer">
+      <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r}" fill="${c}" stroke="${sel ? '#b4593c' : '#fffefa'}" stroke-width="${sel ? '3.5' : '2'}"/>
+      <text x="${n.x.toFixed(1)}" y="${(n.y + r + 13).toFixed(1)}" text-anchor="middle" font-size="${n.kind === 'project' ? '12' : '10.5'}" font-weight="${n.kind === 'project' || sel ? '600' : '450'}" fill="#242421">${esc(lbl)}</text>
+    </g>`;
+  }).join('')}</g>`;
+}
+
+/* ---------- Settings → Sync Agent (macOS Electron Tray App + Background CLI) ---------- */
+let TOKS = null, NEW_TOK = '';
+async function loadTokens() {
+  try { const r = await fetch('/api/tokens'); if (r.ok) { TOKS = (await r.json()).tokens || []; if (S.tab === 'settings' && S.stab === 'agent') render(); } } catch {}
+}
+function syncAgentSection(row) {
+  if (TOKS === null) setTimeout(loadTokens, 0);
+  const origin = location.origin;
+  const tokRows = (TOKS || []).map(t => `<div class="bkrow">
+    <span class="bd">${esc(t.name)}</span>
+    <span class="muted"><code>${esc(t.token_prefix)}…</code> · ${t.last_used_at ? 'Last synced ' + ago(t.last_used_at) + (t.last_source ? ' (' + esc(t.last_source) + ')' : '') : 'Never used yet'}</span>
+    <button class="more" data-tokdel="${esc(t.id)}" style="color:var(--red)">Revoke</button>
+  </div>`).join('');
+  const cmd = `MEETINGS_TOKEN="${NEW_TOK || '<YOUR_TOKEN>'}" curl -fsSL ${origin}/cli/install.sh | sh`;
+  return `<section class="setsec"><p class="label">macOS Menu-Bar Tray App (Electron)</p>
+    <p class="muted small" style="margin:2px 0 10px">Runs quietly in your Mac top menu bar, lets you pick custom paths for <b>Anarlog</b>, <b>Granola</b>, and any <b>Drop Folders</b> (Zoom, Teams, Otter, Fireflies), and automatically pushes new meetings to Meetings Cloud.</p>
+    <div class="ai-banner ok"><div><b>Included in repo:</b> <code>desktop/meetings-tray/</code> · Native Mac tray icon + Finder folder picker + auto-watcher.</div>
+      <code>cd desktop/meetings-tray &amp;&amp; npm install &amp;&amp; npm start</code></div>
+  </section>
+  <section class="setsec"><p class="label">Personal Sync Tokens</p>
+    ${row('Generate a sync token', 'Authenticate the Mac Tray App or CLI without sharing your Google password. Tokens are hashed in Neon PostgreSQL.',
+      `<div style="display:flex;gap:6px;justify-content:flex-end"><input id="tokNameIn" placeholder="e.g. MacBook Pro" style="height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;width:180px"><button class="btn2" id="tokGenBtn" style="background:var(--ink);color:#fff;border-color:var(--ink)">Generate token</button></div>`)}
+    ${NEW_TOK ? `<div class="tokbox"><div style="font-family:Geist,sans-serif;font-weight:600;margin-bottom:4px;color:var(--green)">✓ Copy this token now — it won’t be shown again:</div>${esc(NEW_TOK)} <button class="btn2" data-cptxt="${esc(NEW_TOK)}" style="margin-left:8px;height:24px">Copy</button></div>` : ''}
+    ${tokRows ? `<div class="bklist">${tokRows}</div>` : '<p class="muted small" style="margin-top:8px">No sync tokens created yet.</p>'}
+  </section>
+  <section class="setsec"><p class="label">Or install the zero-dependency Background CLI</p>
+    <p class="muted small" style="margin:2px 0 8px">Installs <code>~/.local/bin/meetings-sync</code> and a macOS <code>launchd</code> background service watching Anarlog, Granola, and <code>~/Meetings/Drop</code>.</p>
+    <div class="mcppre"><pre>${esc(cmd)}</pre><button class="btn2" data-cptxt="${esc(cmd)}">Copy</button></div>
+  </section>`;
+}
+
+document.addEventListener('click', async e => {
+  const gf = e.target.closest('[data-gfilt]');
+  if (gf) { GFILT[gf.dataset.gfilt] = !GFILT[gf.dataset.gfilt]; render(); return; }
+  const gn = e.target.closest('[data-gnode]');
+  if (gn) { GSEL = gn.dataset.gnode; render(); return; }
+  const gs = e.target.closest('[data-gsel]');
+  if (gs) { GSEL = gs.dataset.gsel; render(); return; }
+  const jm = e.target.closest('[data-gjump-mtg]');
+  if (jm) { const m = noteById(jm.dataset.gjumpMtg); S.tab = 'meetings'; S.sel = {kind: 'note', id: jm.dataset.gjumpMtg}; if (m) S.day = m.date; render(); return; }
+  const jp = e.target.closest('[data-gjump-proj]');
+  if (jp) { S.tab = 'projects'; S.proj = jp.dataset.gjumpProj; render(); return; }
+  const jpe = e.target.closest('[data-gjump-person]');
+  if (jpe) { S.tab = 'home'; S.hv = 'people'; S.person = jpe.dataset.gjumpPerson; render(); return; }
+  if (e.target.closest('#gRefreshBtn')) { GDATA = null; loadGraph(true); return; }
+  const rb = e.target.closest('#gRebuildBtn');
+  if (rb) {
+    rb.disabled = true; rb.textContent = 'Embedding…';
+    try { await fetch('/api/embeddings/rebuild', {method: 'POST'}); GDATA = null; await loadGraph(true); }
+    finally { rb.disabled = false; rb.textContent = 'Rebuild embeddings'; }
+    return;
+  }
+  const tg = e.target.closest('#tokGenBtn');
+  if (tg) {
+    const nm = $('#tokNameIn')?.value.trim() || 'Mac Sync Agent';
+    tg.disabled = true;
+    try {
+      const r = await fetch('/api/tokens', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: nm})});
+      const j = await r.json();
+      if (r.ok && j.token) { NEW_TOK = j.token; TOKS = null; await loadTokens(); render(); }
+    } finally { tg.disabled = false; }
+    return;
+  }
+  const td = e.target.closest('[data-tokdel]');
+  if (td) {
+    td.disabled = true;
+    await fetch(`/api/tokens/${encodeURIComponent(td.dataset.tokdel)}`, {method: 'DELETE'});
+    TOKS = null; await loadTokens(); render();
+  }
+});
+document.addEventListener('dblclick', e => {
+  const gn = e.target.closest('[data-gnode]');
+  if (!gn) return;
+  const k = gn.dataset.gkind, ref = gn.dataset.gref;
+  if ((k === 'meeting' || k === 'decision') && ref) { const m = noteById(ref); S.tab = 'meetings'; S.sel = {kind: 'note', id: ref}; if (m) S.day = m.date; render(); }
+  else if (k === 'project' && ref) { S.tab = 'projects'; S.proj = ref; render(); }
+  else if (k === 'person' && ref) { S.tab = 'home'; S.hv = 'people'; S.person = ref; render(); }
 });
 </script>
 </body>
