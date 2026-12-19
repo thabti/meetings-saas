@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('meetingsTray', {
   refreshCalendar: () => ipcRenderer.invoke('refresh-calendar'),
   openDashboard: () => ipcRenderer.invoke('open-dashboard'),
   openUrl: (url) => ipcRenderer.invoke('open-url', url),
+  openMeetingsFolder: () => ipcRenderer.invoke('open-meetings-folder'),
+  openLocalFile: (filePath) => ipcRenderer.invoke('open-local-file', filePath),
 
   // Local Whisper model manager
   getModels: () => ipcRenderer.invoke('get-models'),

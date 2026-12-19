@@ -219,7 +219,16 @@ label.f input:focus, select:focus { outline: none; border-color: var(--accent); 
         <div class="meter"><i id="recMeter"></i></div>
         <div id="recDoneBanner" class="banner ok" style="display:none;margin-top:10px;cursor:pointer"></div>
         <div id="recErr" style="color:var(--accent);font-size:12px;margin-top:8px"></div>
-        <p class="priv">🔒 Audio stays 100% on your Mac. Raw audio is deleted immediately after local transcription.</p>
+        <p class="priv">🔒 Audio stays 100% on your Mac. Every transcript is archived in <b>~/.meetings/transcripts/</b> before raw audio is deleted.</p>
+      </div>
+
+      <div class="card">
+        <div class="bar" style="margin-bottom:8px">
+          <p class="lbl" style="margin:0">Local Transcript Archive (~/.meetings)</p>
+          <span class="sp"></span>
+          <button class="btn sm" id="openMeetingsDirBtn">Open ~/.meetings</button>
+        </div>
+        <div id="localTrList"><p style="color:var(--muted);margin:0;font-size:12.5px">Local transcriptions will be saved here for review anytime.</p></div>
       </div>
 
       <div class="card">
@@ -306,6 +315,8 @@ label.f input:focus, select:focus { outline: none; border-color: var(--accent); 
 
 <script>
 const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const localDateStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 let CFG = null, MODEL_PROG = {}, REC_ACTIVE = false, REC_T0 = 0, REC_INT = null;
 let audioCtx = null, procNode = null, streams = [];
 
@@ -395,11 +406,14 @@ async function stopLocalRecording() {
   updateRecBtn(false, false);
   if (res && !res.ok && res.error) {
     $('#recErr').textContent = res.error;
-  } else if (res && res.ok && res.url) {
+  } else if (res && res.ok && !res.empty) {
     const db = $('#recDoneBanner');
     db.style.display = 'block';
-    db.dataset.url = res.url;
-    db.innerHTML = `<div class="bar"><div style="min-width:0;flex:1"><b>✓ Meeting notes ready:</b> ${res.title || 'Recorded Meeting'}<div style="font-size:11.5px;opacity:.85">Click to view AI summary, actions &amp; transcript on the web.</div></div><button class="btn pri sm">Open Notes ↗</button></div>`;
+    db.dataset.url = res.url || '';
+    db.dataset.localPath = res.localPath || '';
+    db.innerHTML = res.url
+      ? `<div class="bar"><div style="min-width:0;flex:1"><b>✓ Meeting notes ready:</b> ${esc(res.title || 'Recorded Meeting')}<div style="font-size:11.5px;opacity:.85">Saved to ~/.meetings &amp; synced — click to view notes on the web.</div></div><button class="btn pri sm">Open Notes ↗</button></div>`
+      : `<div class="bar"><div style="min-width:0;flex:1"><b>✓ Saved locally to ~/.meetings:</b> ${esc(res.title || 'Recorded Meeting')}<div style="font-size:11.5px;opacity:.85">Will auto-sync to Meetings Cloud when online. Click to open transcript.</div></div><button class="btn sm">Open File</button></div>`;
   }
   render(await window.meetingsTray.getState());
 }
@@ -538,7 +552,7 @@ function render(data) {
 
   // Today & Upcoming Calendar
   const evs = data.calendarEvents || [];
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localDateStr();
   const todaysCount = evs.filter(e => e.date === todayStr).length;
   $('#navCalN').hidden = !todaysCount;
   $('#navCalN').textContent = String(todaysCount);
@@ -574,15 +588,35 @@ function render(data) {
   const recMs = data.recentMeetings || [];
   $('#recentList').innerHTML = recMs.length
     ? recMs.slice(0, 6).map(m => `
-      <div class="evrow" data-open-mtg="${m.id}" style="cursor:pointer;border-radius:8px;padding:9px 6px;margin:0 -6px" title="Open meeting notes on the web">
-        <div class="evtime">${(m.date || '').slice(5)}</div>
+      <div class="evrow" data-open-mtg="${esc(m.id)}" style="cursor:pointer;border-radius:8px;padding:9px 6px;margin:0 -6px" title="Open meeting notes on the web">
+        <div class="evtime">${esc((m.date || '').slice(5))}</div>
         <div class="evmeta">
-          <div class="evtitle" title="${m.title}">${m.title}</div>
-          <div class="evsub">${m.start ? m.start + ' · ' : ''}${m.source || 'synced'}</div>
+          <div class="evtitle" title="${esc(m.title)}">${esc(m.title)}</div>
+          <div class="evsub">${m.start ? esc(m.start) + ' · ' : ''}${esc(m.source || 'synced')}</div>
         </div>
-        <div class="evacts"><button class="btn sm" data-open-mtg="${m.id}">Notes ↗</button></div>
+        <div class="evacts"><button class="btn sm" data-open-mtg="${esc(m.id)}">Notes ↗</button></div>
       </div>`).join('')
     : '<p style="color:var(--muted);margin:0;font-size:12.5px">Synced meetings will appear here.</p>';
+
+  // Local Transcript Archive (~/.meetings/transcripts/)
+  const lts = data.localTranscripts || [];
+  $('#localTrList').innerHTML = lts.length
+    ? lts.slice(0, 8).map(t => {
+      const mins = t.duration_sec >= 60 ? `${Math.round(t.duration_sec / 60)}m` : `${t.duration_sec || 0}s`;
+      const webUrl = t.url || (t.meeting_id && CFG?.serverUrl ? CFG.serverUrl.replace(/\/+$/, '') + '/#note=' + encodeURIComponent(t.meeting_id) : '');
+      return `<div class="evrow">
+        <div class="evtime">${esc((t.date || '').slice(5))}</div>
+        <div class="evmeta">
+          <div class="evtitle" title="${esc(t.title)}">${esc(t.title)}</div>
+          <div class="evsub">${mins} · ${t.synced ? '<span style="color:var(--ok)">Synced</span>' : '<span style="color:var(--accent)">Pending sync</span>'} · ${esc(t.file)}</div>
+        </div>
+        <div class="evacts">
+          <button class="btn sm" data-open-local="${esc(t.path)}">File</button>
+          ${webUrl ? `<button class="btn pri sm" data-open-url="${esc(webUrl)}">Notes ↗</button>` : ''}
+        </div>
+      </div>`;
+    }).join('')
+    : '<p style="color:var(--muted);margin:0;font-size:12.5px">Local transcriptions will be saved in ~/.meetings/transcripts/ for review anytime.</p>';
 
   $('#detectMode').value = CFG.detectMode || 'notify';
   $('#delAudioChk').checked = CFG.deleteAudioAfterTranscribe !== false;
@@ -676,8 +710,16 @@ $('#calList').addEventListener('click', async e => {
   }
 });
 $('#recDoneBanner').addEventListener('click', () => {
-  const u = $('#recDoneBanner').dataset.url;
-  if (u) window.meetingsTray.openUrl(u);
+  const db = $('#recDoneBanner');
+  if (db.dataset.url) window.meetingsTray.openUrl(db.dataset.url);
+  else if (db.dataset.localPath) window.meetingsTray.openLocalFile(db.dataset.localPath);
+});
+$('#openMeetingsDirBtn').addEventListener('click', () => window.meetingsTray.openMeetingsFolder());
+$('#localTrList').addEventListener('click', e => {
+  const lf = e.target.closest('[data-open-local]');
+  if (lf) return window.meetingsTray.openLocalFile(lf.dataset.openLocal);
+  const wu = e.target.closest('[data-open-url]');
+  if (wu) return window.meetingsTray.openUrl(wu.dataset.openUrl);
 });
 $('#recentList').addEventListener('click', e => {
   const om = e.target.closest('[data-open-mtg]');

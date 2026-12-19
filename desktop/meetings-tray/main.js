@@ -9,6 +9,8 @@ const { MeetingDetector } = require('./detector');
 const { detectAnarlogInstallation, checkWhisperInstalled, installWhisperRuntime, listModels, downloadModel, deleteModel, transcribeWav } = require('./transcriber');
 
 const HOME = os.homedir();
+const MEETINGS_DIR = path.join(HOME, '.meetings');
+const TRANSCRIPTS_DIR = path.join(MEETINGS_DIR, 'transcripts');
 const DEFAULT_SOURCES = [
   {
     id: 'anarlog',
@@ -93,6 +95,129 @@ function isoTime(v) {
 
 function contentHash(s) {
   return crypto.createHash('sha256').update(s || '', 'utf8').digest('hex').slice(0, 24);
+}
+
+// ---------- Local Transcript Archive (~/.meetings/transcripts/) ----------
+
+function slugifyTitle(s) {
+  return String(s || 'meeting')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'meeting';
+}
+
+function yamlStr(v) {
+  return JSON.stringify(String(v ?? ''));
+}
+
+function saveLocalTranscript(opts) {
+  fs.mkdirSync(TRANSCRIPTS_DIR, { recursive: true });
+  const started = opts.startedAt ? new Date(opts.startedAt) : new Date();
+  const dateStr = localDate(started) || localDate(new Date());
+  const hh = String(started.getHours()).padStart(2, '0');
+  const mm = String(started.getMinutes()).padStart(2, '0');
+  const filePath = opts.existingPath || path.join(
+    TRANSCRIPTS_DIR,
+    `${dateStr}_${hh}-${mm}_${slugifyTitle(opts.title)}.md`
+  );
+  // Avoid clobbering an unrelated file on same-minute collisions when creating new
+  let targetPath = filePath;
+  if (!opts.existingPath && fs.existsSync(targetPath)) {
+    targetPath = targetPath.replace(/\.md$/, `_${Date.now().toString().slice(-4)}.md`);
+  }
+  const frontmatter = [
+    '---',
+    `title: ${yamlStr(opts.title || 'Recorded Meeting')}`,
+    `date: ${yamlStr(dateStr)}`,
+    `start_time: ${yamlStr(opts.startedAt || '')}`,
+    `end_time: ${yamlStr(opts.endedAt || '')}`,
+    `duration_sec: ${Math.max(0, Math.round(Number(opts.durationSec || 0)))}`,
+    `model: ${yamlStr(opts.model || '')}`,
+    `external_id: ${yamlStr(opts.externalId || '')}`,
+    `synced: ${opts.synced ? 'true' : 'false'}`,
+    `meeting_id: ${yamlStr(opts.meetingId || '')}`,
+    `url: ${yamlStr(opts.url || '')}`,
+    '---',
+    '',
+    `# ${opts.title || 'Recorded Meeting'}`,
+    '',
+    String(opts.transcript || '').trim(),
+    '',
+  ].join('\n');
+  fs.writeFileSync(targetPath, frontmatter, 'utf8');
+  return targetPath;
+}
+
+function parseLocalTranscriptFile(fullPath) {
+  try {
+    const raw = fs.readFileSync(fullPath, 'utf8');
+    const meta = {};
+    let body = raw;
+    if (raw.startsWith('---\n')) {
+      const endIdx = raw.indexOf('\n---\n', 4);
+      if (endIdx !== -1) {
+        const fm = raw.slice(4, endIdx).split('\n');
+        for (const line of fm) {
+          const m = line.match(/^([a-z_]+):\s*(.*)$/);
+          if (!m) continue;
+          const k = m[1], v = m[2].trim();
+          if (v === 'true' || v === 'false') meta[k] = v === 'true';
+          else if (/^\d+$/.test(v)) meta[k] = Number(v);
+          else {
+            try { meta[k] = JSON.parse(v); } catch { meta[k] = v.replace(/^["']|["']$/g, ''); }
+          }
+        }
+        body = raw.slice(endIdx + 5).replace(/^#\s+[^\n]*\n+/, '').trim();
+      }
+    }
+    const st = fs.statSync(fullPath);
+    return {
+      path: fullPath,
+      file: path.basename(fullPath),
+      title: String(meta.title || path.basename(fullPath, '.md')),
+      date: String(meta.date || localDate(st.mtime)),
+      start_time: String(meta.start_time || ''),
+      end_time: String(meta.end_time || ''),
+      duration_sec: Number(meta.duration_sec || 0),
+      model: String(meta.model || ''),
+      external_id: String(meta.external_id || `local-file:${path.basename(fullPath)}`),
+      synced: Boolean(meta.synced),
+      meeting_id: String(meta.meeting_id || ''),
+      url: String(meta.url || ''),
+      chars: body.length,
+      transcript: body,
+      mtimeMs: st.mtimeMs,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function listLocalTranscripts(limit = 30) {
+  if (!fs.existsSync(TRANSCRIPTS_DIR)) return [];
+  try {
+    return fs.readdirSync(TRANSCRIPTS_DIR, { withFileTypes: true })
+      .filter(e => e.isFile() && e.name.endsWith('.md'))
+      .map(e => parseLocalTranscriptFile(path.join(TRANSCRIPTS_DIR, e.name)))
+      .filter(Boolean)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs)
+      .slice(0, limit)
+      .map(({ transcript: _omit, mtimeMs: _m, ...summary }) => summary);
+  } catch {
+    return [];
+  }
+}
+
+function sendToWindow(channel, payload) {
+  if (!win || win.isDestroyed()) return;
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', () => {
+      if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+    });
+  } else {
+    win.webContents.send(channel, payload);
+  }
 }
 
 function addLog(msg) {
@@ -279,7 +404,7 @@ async function fetchCloudMeetings() {
     });
     if (!resp.ok) return;
     const d = await resp.json();
-    const today = d.today || new Date().toISOString().slice(0, 10);
+    const today = d.today || localDate(new Date());
     calendarEvents = (d.events || [])
       .filter(e => e && e.date >= today)
       .sort((a, b) => `${a.date} ${a.start || ''}`.localeCompare(`${b.date} ${b.start || ''}`))
@@ -310,7 +435,7 @@ async function runSync() {
   const state = getSyncState();
   const syncDays = typeof cfg.syncDays === 'number' ? cfg.syncDays : 14;
   const cutoffDate = syncDays > 0
-    ? new Date(Date.now() - syncDays * 24 * 3600 * 1000).toISOString().slice(0, 10)
+    ? localDate(new Date(Date.now() - syncDays * 24 * 3600 * 1000))
     : '';
   let items = [];
   for (const src of cfg.sources) {
@@ -324,7 +449,60 @@ async function runSync() {
   }
 
   let pushed = 0;
+  let lastSyncedUrl = '';
   const endpoint = cfg.serverUrl.replace(/\/+$/, '') + '/api/sync/ingest';
+
+  // Retry any unsynced local recordings saved in ~/.meetings/transcripts/ (offline resilience)
+  if (fs.existsSync(TRANSCRIPTS_DIR)) {
+    try {
+      const localFiles = fs.readdirSync(TRANSCRIPTS_DIR).filter(f => f.endsWith('.md'));
+      for (const f of localFiles) {
+        const rec = parseLocalTranscriptFile(path.join(TRANSCRIPTS_DIR, f));
+        if (!rec || rec.synced || rec.chars < 10) continue;
+        try {
+          const resp = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.token}` },
+            body: JSON.stringify({
+              external_id: rec.external_id,
+              source: 'local_recorder',
+              title: rec.title,
+              meeting_date: rec.date,
+              start_time: rec.start_time,
+              end_time: rec.end_time,
+              content: rec.transcript,
+              attendees: [],
+            }),
+          });
+          if (resp.ok) {
+            const info = await resp.json().catch(() => ({}));
+            const mId = String(info.meeting_id || '');
+            const mTitle = String(info.title || rec.title);
+            const mUrl = meetingNoteUrl(cfg.serverUrl, mId);
+            saveLocalTranscript({
+              existingPath: rec.path,
+              title: mTitle,
+              startedAt: rec.start_time,
+              endedAt: rec.end_time,
+              durationSec: rec.duration_sec,
+              model: rec.model,
+              externalId: rec.external_id,
+              transcript: rec.transcript,
+              synced: true,
+              meetingId: mId,
+              url: mUrl,
+            });
+            lastSyncedUrl = mUrl;
+            pushed++;
+            addLog(`Synced offline recording: ${mTitle}`);
+          }
+        } catch {
+          break;
+        }
+      }
+    } catch {}
+  }
+
   for (const item of items) {
     const h = contentHash(`${item.title}\n${item.content}`);
     if (state.hashes[item.external_id] === h) continue;
@@ -339,9 +517,11 @@ async function runSync() {
         addLog(`Error (${resp.status}) on "${item.title}": ${txt.slice(0, 120)}`);
         continue;
       }
+      const info = await resp.json().catch(() => ({}));
+      if (info.meeting_id) lastSyncedUrl = meetingNoteUrl(cfg.serverUrl, info.meeting_id);
       state.hashes[item.external_id] = h;
       pushed++;
-      addLog(`Synced (${item.source}): ${item.title}`);
+      addLog(`Synced (${item.source}): ${info.title || item.title}`);
     } catch (err) {
       addLog(`Network error: ${err.message}`);
       break;
@@ -366,7 +546,13 @@ async function runSync() {
   syncing = false;
   updateTray(pushed > 0 ? `+${pushed}` : '');
   if (pushed > 0 && Notification.isSupported()) {
-    new Notification({ title: 'Meetings Sync', body: `Imported ${pushed} new meeting${pushed === 1 ? '' : 's'} into Meetings Cloud.` }).show();
+    const n = new Notification({
+      title: 'Meetings Sync',
+      body: `Imported ${pushed} new meeting${pushed === 1 ? '' : 's'} — click to view notes.`,
+    });
+    const openTarget = pushed === 1 && lastSyncedUrl ? lastSyncedUrl : cfg.serverUrl;
+    if (openTarget) n.on('click', () => shell.openExternal(openTarget));
+    n.show();
   }
   broadcast();
   return { ok: true, pushed };
@@ -467,7 +653,7 @@ function updateTray(badge = '') {
   tray.setTitle(badge ? ` ${badge}` : '');
   const cfg = getConfig();
   const st = getSyncState();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate(new Date());
   const todays = calendarEvents.filter(e => e.date === today && !e.all_day).slice(0, 4);
   const calItems = todays.length
     ? [
@@ -478,9 +664,7 @@ function updateTray(badge = '') {
           click: () => {
             if (e.join) shell.openExternal(e.join);
             toggleWindow(true);
-            if (win && !win.isDestroyed()) {
-              win.webContents.send('auto-rec-cmd', { action: 'prefill', title: e.title });
-            }
+            sendToWindow('auto-rec-cmd', { action: 'prefill', title: e.title });
           },
         })),
       ]
@@ -503,6 +687,7 @@ function updateTray(badge = '') {
     { label: 'Open Meetings Sync', click: () => toggleWindow(true) },
     { label: 'Sync Now', click: () => runSync() },
     { label: 'Open Meetings Cloud', enabled: Boolean(cfg.serverUrl), click: () => shell.openExternal(cfg.serverUrl) },
+    { label: 'Open ~/.meetings Folder', click: () => { fs.mkdirSync(TRANSCRIPTS_DIR, { recursive: true }); shell.openPath(MEETINGS_DIR); } },
     { type: 'separator' },
     { label: 'Quit Meetings Sync', role: 'quit' },
   ]);
@@ -547,6 +732,8 @@ function broadcast() {
       detectedCall,
       calendarEvents,
       recentMeetings,
+      localTranscripts: listLocalTranscripts(),
+      meetingsDir: MEETINGS_DIR,
       recording: { active: recState.active, transcribing: recState.transcribing, title: recState.title, startedAt: recState.startedAt },
       logs: lastLog,
     });
@@ -678,58 +865,101 @@ ipcMain.handle('rec-finish', async (_e, customTitle) => {
   try {
     addLog(`Transcribing locally with ${chosen.name}…`);
     const transcript = await transcribeWav(wavFile, chosen.path);
-    if (cfg.deleteAudioAfterTranscribe) {
-      try { fs.unlinkSync(wavFile); } catch {}
-    }
     if (!transcript || transcript.length < 10) {
+      if (cfg.deleteAudioAfterTranscribe) {
+        try { fs.unlinkSync(wavFile); } catch {}
+      }
       recState.transcribing = false;
       updateTray('');
       addLog('Recording finished (no speech detected).');
       broadcast();
       return { ok: true, empty: true };
     }
-    // Push local transcript to Meetings Cloud for AI summary, actions & Mind Map!
+
+    // 1. Always save the local transcript to ~/.meetings/transcripts/ FIRST so nothing is ever lost
+    const externalId = `local-rec:${path.basename(wavFile, '.wav')}`;
+    const durationSec = Math.max(1, Math.round((new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 1000));
+    const savedPath = saveLocalTranscript({
+      title,
+      startedAt,
+      endedAt,
+      durationSec,
+      model: chosen.id || chosen.name,
+      externalId,
+      transcript,
+      synced: false,
+      meetingId: '',
+      url: '',
+    });
+    addLog(`Saved local transcript → ~/.meetings/transcripts/${path.basename(savedPath)}`);
+
+    // 2. Now safe to delete the raw WAV audio file if privacy setting is enabled
+    if (cfg.deleteAudioAfterTranscribe) {
+      try { fs.unlinkSync(wavFile); } catch {}
+    }
+
+    // 3. Push local transcript to Meetings Cloud for AI summary, actions & Mind Map!
     let syncedMeetingId = '';
     let syncedTitle = title;
     let syncedUrl = '';
+    let synced = false;
     if (cfg.serverUrl && cfg.token) {
-      const resp = await fetch(cfg.serverUrl.replace(/\/+$/, '') + '/api/sync/ingest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.token}` },
-        body: JSON.stringify({
-          external_id: `local-rec:${path.basename(wavFile, '.wav')}`,
-          source: 'local_recorder',
-          title,
-          meeting_date: localDate(startedAt),
-          start_time: startedAt,   // the server links it to the calendar event at that time, or keeps it as ad hoc
-          end_time: endedAt,
-          content: transcript,
-          attendees: [],
-        }),
-      });
-      if (resp.ok) {
-        const info = await resp.json().catch(() => ({}));
-        syncedMeetingId = String(info.meeting_id || '');
-        syncedTitle = String(info.title || title);
-        syncedUrl = meetingNoteUrl(cfg.serverUrl, syncedMeetingId);
-        addLog(`✓ Transcribed locally & synced: ${syncedTitle}${info.calendar_event ? ` · linked to “${info.calendar_event}”` : info.adhoc ? ' · ad hoc (not on your calendar)' : ''}`);
-        if (Notification.isSupported()) {
-          const n = new Notification({
-            title: 'Meeting Notes Ready',
-            body: `“${syncedTitle}” transcribed & synced — click to open meeting notes.`,
+      try {
+        const resp = await fetch(cfg.serverUrl.replace(/\/+$/, '') + '/api/sync/ingest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.token}` },
+          body: JSON.stringify({
+            external_id: externalId,
+            source: 'local_recorder',
+            title,
+            meeting_date: localDate(startedAt),
+            start_time: startedAt,   // the server links it to the calendar event at that time, or keeps it as ad hoc
+            end_time: endedAt,
+            content: transcript,
+            attendees: [],
+          }),
+        });
+        if (resp.ok) {
+          const info = await resp.json().catch(() => ({}));
+          synced = true;
+          syncedMeetingId = String(info.meeting_id || '');
+          syncedTitle = String(info.title || title);
+          syncedUrl = meetingNoteUrl(cfg.serverUrl, syncedMeetingId);
+          // Update ~/.meetings/transcripts/*.md frontmatter with synced status, meeting_id, and web URL
+          saveLocalTranscript({
+            existingPath: savedPath,
+            title: syncedTitle,
+            startedAt,
+            endedAt,
+            durationSec,
+            model: chosen.id || chosen.name,
+            externalId,
+            transcript,
+            synced: true,
+            meetingId: syncedMeetingId,
+            url: syncedUrl,
           });
-          if (syncedUrl) n.on('click', () => shell.openExternal(syncedUrl));
-          n.show();
+          addLog(`✓ Transcribed locally & synced: ${syncedTitle}${info.calendar_event ? ` · linked to “${info.calendar_event}”` : info.adhoc ? ' · ad hoc (not on your calendar)' : ''}`);
+          if (Notification.isSupported()) {
+            const n = new Notification({
+              title: 'Meeting Notes Ready',
+              body: `“${syncedTitle}” transcribed & synced — click to open meeting notes.`,
+            });
+            if (syncedUrl) n.on('click', () => shell.openExternal(syncedUrl));
+            n.show();
+          }
+          fetchCloudMeetings();
+        } else {
+          addLog(`Saved locally to ~/.meetings (cloud returned HTTP ${resp.status} — will retry on next sync)`);
         }
-        fetchCloudMeetings();
-      } else {
-        addLog(`Transcribed locally, sync returned HTTP ${resp.status}`);
+      } catch (netErr) {
+        addLog(`Saved locally to ~/.meetings (offline: ${netErr.message} — will auto-sync when back online)`);
       }
     }
     recState.transcribing = false;
     updateTray('');
     broadcast();
-    return { ok: true, chars: transcript.length, meetingId: syncedMeetingId, title: syncedTitle, url: syncedUrl };
+    return { ok: true, chars: transcript.length, meetingId: syncedMeetingId, title: syncedTitle, url: syncedUrl, localPath: savedPath, synced };
   } catch (err) {
     recState.transcribing = false;
     updateTray('');
@@ -756,6 +986,8 @@ ipcMain.handle('get-state', () => {
     detectedCall,
     calendarEvents,
     recentMeetings,
+    localTranscripts: listLocalTranscripts(),
+    meetingsDir: MEETINGS_DIR,
     recording: { active: recState.active, transcribing: recState.transcribing, title: recState.title, startedAt: recState.startedAt },
     logs: lastLog,
   };
@@ -768,6 +1000,17 @@ ipcMain.handle('refresh-calendar', async () => {
 
 ipcMain.handle('open-url', (_e, url) => {
   if (typeof url === 'string' && /^https?:\/\//i.test(url)) shell.openExternal(url);
+});
+ipcMain.handle('open-meetings-folder', () => {
+  fs.mkdirSync(TRANSCRIPTS_DIR, { recursive: true });
+  shell.openPath(MEETINGS_DIR);
+});
+ipcMain.handle('open-local-file', (_e, filePath) => {
+  if (typeof filePath !== 'string') return;
+  const resolved = path.resolve(filePath);
+  if (resolved.startsWith(path.resolve(MEETINGS_DIR) + path.sep) && fs.existsSync(resolved)) {
+    shell.openPath(resolved);
+  }
 });
 
 ipcMain.handle('save-config', (_e, next) => {
@@ -834,7 +1077,7 @@ app.whenReady().then(() => {
       addLog(`Validated meeting detected: ${call.app} (${call.title})`);
       if (cfg.detectMode === 'auto' && !recState.active) {
         toggleWindow(true);
-        if (win && !win.isDestroyed()) win.webContents.send('auto-rec-cmd', { action: 'start', title: call.title });
+        sendToWindow('auto-rec-cmd', { action: 'start', title: call.title });
       } else if (cfg.detectMode === 'notify' && !recState.active && Notification.isSupported()) {
         const n = new Notification({
           title: `Meeting started: ${call.title}`,
@@ -842,7 +1085,7 @@ app.whenReady().then(() => {
         });
         n.on('click', () => {
           toggleWindow(true);
-          if (win && !win.isDestroyed()) win.webContents.send('auto-rec-cmd', { action: 'start', title: call.title });
+          sendToWindow('auto-rec-cmd', { action: 'start', title: call.title });
         });
         n.show();
       }
