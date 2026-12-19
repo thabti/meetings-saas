@@ -65,7 +65,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "prefix": "sk-",
         "placeholder": "sk-proj-...",
         "help_url": "https://platform.openai.com/api-keys",
-        "about": "Your own OpenAI API key (GPT-5, GPT-4.1, o4-mini, o3, etc.).",
+        "about": "Your own OpenAI API key, billed per token by OpenAI. The model list comes from your key.",
     },
     "openrouter": {
         "name": "OpenRouter API Key",
@@ -93,7 +93,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "prefix": ("AIza", "AQ."),   # AI Studio issues both: standard keys (AIza…) and newer auth keys (AQ.…)
         "placeholder": "AIzaSy… or AQ.…",
         "help_url": "https://aistudio.google.com/api-keys",
-        "about": "Google AI Studio Gemini API key (AIza… or AQ.…).",
+        "about": "Google AI Studio Gemini API key (AIza… or the newer AQ.… keys). The model list comes from your key.",
     },
 }
 
