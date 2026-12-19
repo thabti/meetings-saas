@@ -17,10 +17,19 @@ from saas.crypto import SecretBox, mask_secret
 from saas.db import Database
 
 
-PROVIDERS: dict[str, dict[str, str]] = {
+PROVIDERS: dict[str, dict[str, Any]] = {
     "claude_token": {
         "name": "Claude Token (Pro / Max / Team)",
-        "default_model": "claude-sonnet-4-6",
+        "default_model": "claude-opus-5-5",
+        "models": [
+            "claude-opus-5-5",
+            "claude-opus-4-6",
+            "claude-opus-4-5",
+            "opus",
+            "claude-sonnet-4-6",
+            "sonnet",
+            "claude-haiku-4-5",
+        ],
         "prefix": "sk-ant-",
         "placeholder": "sk-ant-oat01-...",
         "help_url": "https://docs.anthropic.com/en/docs/claude-code/overview",
@@ -28,7 +37,14 @@ PROVIDERS: dict[str, dict[str, str]] = {
     },
     "anthropic": {
         "name": "Anthropic API Key",
-        "default_model": "claude-sonnet-4-6",
+        "default_model": "claude-opus-5-5",
+        "models": [
+            "claude-opus-5-5",
+            "claude-opus-4-6",
+            "claude-opus-4-5",
+            "claude-sonnet-4-6",
+            "claude-haiku-4-5",
+        ],
         "prefix": "sk-ant-",
         "placeholder": "sk-ant-api03-...",
         "help_url": "https://console.anthropic.com/settings/keys",
@@ -36,15 +52,31 @@ PROVIDERS: dict[str, dict[str, str]] = {
     },
     "openai": {
         "name": "OpenAI API Key",
-        "default_model": "gpt-4.1",
+        "default_model": "gpt-5",
+        "models": [
+            "gpt-5",
+            "gpt-5-mini",
+            "gpt-4.1",
+            "gpt-4.1-mini",
+            "o4-mini",
+            "o3",
+        ],
         "prefix": "sk-",
         "placeholder": "sk-proj-...",
         "help_url": "https://platform.openai.com/api-keys",
-        "about": "Your own OpenAI API key (GPT-4.1, GPT-4o, o3-mini, etc.).",
+        "about": "Your own OpenAI API key (GPT-5, GPT-4.1, o4-mini, o3, etc.).",
     },
     "openrouter": {
         "name": "OpenRouter API Key",
-        "default_model": "anthropic/claude-sonnet-4",
+        "default_model": "anthropic/claude-opus-5-5",
+        "models": [
+            "anthropic/claude-opus-5-5",
+            "anthropic/claude-opus-4-6",
+            "anthropic/claude-sonnet-4-6",
+            "openai/gpt-5",
+            "google/gemini-2.5-pro",
+            "openrouter/auto",
+        ],
         "prefix": "sk-or-",
         "placeholder": "sk-or-v1-...",
         "help_url": "https://openrouter.ai/keys",
@@ -52,7 +84,11 @@ PROVIDERS: dict[str, dict[str, str]] = {
     },
     "gemini": {
         "name": "Google Gemini API Key",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-2.5-pro",
+        "models": [
+            "gemini-2.5-pro",
+            "gemini-2.5-flash",
+        ],
         "prefix": "AIza",
         "placeholder": "AIzaSy...",
         "help_url": "https://aistudio.google.com/app/apikey",
@@ -155,6 +191,7 @@ class AIEngine:
                 "placeholder": meta["placeholder"],
                 "help_url": meta["help_url"],
                 "default_model": meta["default_model"],
+                "models": list(meta.get("models") or [meta["default_model"]]),
                 "model": (row.get("model") if row and row.get("model") else meta["default_model"]),
                 "configured": bool(user_secret or plat_secret),
                 "source": source,

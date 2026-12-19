@@ -72,11 +72,11 @@ class Settings:
     platform_openrouter_api_key: str = ""
     platform_gemini_api_key: str = ""
     platform_default_model: dict[str, str] = field(default_factory=lambda: {
-        "claude_token": "claude-sonnet-4-6",
-        "anthropic": "claude-sonnet-4-6",
-        "openai": "gpt-4.1",
-        "openrouter": "anthropic/claude-sonnet-4",
-        "gemini": "gemini-2.5-flash",
+        "claude_token": "claude-opus-5-5",
+        "anthropic": "claude-opus-5-5",
+        "openai": "gpt-5",
+        "openrouter": "anthropic/claude-opus-5-5",
+        "gemini": "gemini-2.5-pro",
     })
 
     # Claude CLI binary path (used when authenticating with CLAUDE_CODE_OAUTH_TOKEN)
