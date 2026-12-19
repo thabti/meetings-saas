@@ -67,13 +67,23 @@ const MODELS = [
   },
 ];
 
-// Folders where Anarlog / Hyprnote store downloaded GGML models on macOS
-const ANARLOG_MODEL_DIRS = [
-  path.join(HOME, 'Library', 'Application Support', 'anarlog', 'models'),
-  path.join(HOME, 'Library', 'Application Support', 'anarlog', 'models', 'stt'),
-  path.join(HOME, 'Library', 'Application Support', 'com.hyprnote.stable', 'models'),
-  path.join(HOME, 'Library', 'Application Support', 'hyprnote', 'models'),
-  path.join(HOME, 'Library', 'Caches', 'anarlog', 'models'),
+// Folders where Anarlog, Hyprnote, MacWhisper, Superwhisper, Buzz, and whisper.cpp store GGML models on macOS
+const SHARED_MODEL_SOURCES = [
+  { source: 'Anarlog', dir: path.join(HOME, 'Library', 'Application Support', 'anarlog', 'models') },
+  { source: 'Anarlog', dir: path.join(HOME, 'Library', 'Application Support', 'anarlog', 'models', 'stt') },
+  { source: 'Anarlog', dir: path.join(HOME, 'Library', 'Application Support', 'anarlog', 'model-catalog') },
+  { source: 'Anarlog', dir: path.join(HOME, 'Library', 'Caches', 'anarlog', 'models') },
+  { source: 'Hyprnote', dir: path.join(HOME, 'Library', 'Application Support', 'com.hyprnote.stable', 'models') },
+  { source: 'Hyprnote', dir: path.join(HOME, 'Library', 'Application Support', 'hyprnote', 'models') },
+  { source: 'MacWhisper', dir: path.join(HOME, 'Library', 'Application Support', 'MacWhisper', 'models') },
+  { source: 'MacWhisper', dir: path.join(HOME, 'Library', 'Containers', 'com.goodsnooze.MacWhisper', 'Data', 'Library', 'Application Support', 'MacWhisper', 'models') },
+  { source: 'Superwhisper', dir: path.join(HOME, 'Documents', 'superwhisper', 'models') },
+  { source: 'Superwhisper', dir: path.join(HOME, 'Library', 'Application Support', 'superwhisper', 'models') },
+  { source: 'Buzz', dir: path.join(HOME, 'Library', 'Caches', 'Buzz', 'models') },
+  { source: 'Local cache', dir: path.join(HOME, '.cache', 'whisper') },
+  { source: 'Local cache', dir: path.join(HOME, '.cache', 'whisper.cpp') },
+  { source: 'Local cache', dir: path.join(HOME, '.local', 'share', 'whisper.cpp') },
+  { source: 'Homebrew', dir: '/opt/homebrew/share/whisper-cpp/models' },
 ];
 
 const WHISPER_CANDIDATES = [
@@ -81,6 +91,10 @@ const WHISPER_CANDIDATES = [
   '/usr/local/bin/whisper-cli',
   '/opt/homebrew/bin/whisper-cpp',
   '/usr/local/bin/whisper-cpp',
+  path.join(HOME, '.local', 'bin', 'whisper-cli'),
+  path.join(HOME, '.local', 'bin', 'whisper-cpp'),
+  '/Applications/Anarlog.app/Contents/MacOS/whisper-cli',
+  '/Applications/Anarlog.app/Contents/Resources/whisper-cli',
   'whisper-cli',
   'whisper-cpp',
 ];
@@ -92,16 +106,38 @@ function detectAnarlogInstallation() {
   return { installed: dbExists || appExists, dbExists, appExists, dbPath };
 }
 
-function findSharedModel(fileName) {
-  for (const dir of ANARLOG_MODEL_DIRS) {
-    const candidate = path.join(dir, fileName);
+function scanAllSharedModels() {
+  const found = [];
+  const seenFiles = new Set();
+  for (const { source, dir } of SHARED_MODEL_SOURCES) {
+    if (!fs.existsSync(dir)) continue;
     try {
-      if (fs.existsSync(candidate) && fs.statSync(candidate).size > 1024 * 1024) {
-        return candidate;
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const ent of entries) {
+        if (!ent.isFile() || !/^ggml-.*\.bin$/i.test(ent.name)) continue;
+        const full = path.join(dir, ent.name);
+        const st = fs.statSync(full);
+        if (st.size < 5 * 1024 * 1024) continue; // ignore partial/empty files
+        const key = ent.name.toLowerCase();
+        if (seenFiles.has(key)) continue;
+        seenFiles.add(key);
+        found.push({ file: ent.name, path: full, sizeMB: Math.round(st.size / (1024 * 1024)), source });
       }
     } catch {}
   }
-  return '';
+  return found;
+}
+
+function matchSharedModel(model, sharedList) {
+  // 1. Exact filename match (e.g., ggml-base.en-q8_0.bin)
+  const exact = sharedList.find((x) => x.file.toLowerCase() === model.file.toLowerCase());
+  if (exact) return exact;
+  // 2. Compatible variant match (e.g., ggml-base.en.bin or ggml-base.en-q5_1.bin)
+  const basePrefix = model.file.replace(/-q\d+_\d+\.bin$/i, '').toLowerCase();
+  return sharedList.find((x) => {
+    const lf = x.file.toLowerCase();
+    return lf === `${basePrefix}.bin` || lf.startsWith(`${basePrefix}-q`);
+  }) || null;
 }
 
 function checkWhisperInstalled() {
@@ -121,19 +157,46 @@ function checkWhisperInstalled() {
 
 function listModels(modelsDir, activeModelId) {
   fs.mkdirSync(modelsDir, { recursive: true });
-  return MODELS.map((m) => {
+  const sharedList = scanAllSharedModels();
+  const usedSharedPaths = new Set();
+
+  const list = MODELS.map((m) => {
     const ownPath = path.join(modelsDir, m.file);
     const ownInstalled = fs.existsSync(ownPath) && fs.statSync(ownPath).size > 1024 * 1024;
-    const sharedPath = ownInstalled ? '' : findSharedModel(m.file);
-    const installed = ownInstalled || Boolean(sharedPath);
+    const shared = ownInstalled ? null : matchSharedModel(m, sharedList);
+    if (shared) usedSharedPaths.add(shared.path);
+    const installed = ownInstalled || Boolean(shared);
     return {
       ...m,
-      path: ownInstalled ? ownPath : (sharedPath || ownPath),
+      path: ownInstalled ? ownPath : (shared ? shared.path : ownPath),
+      sizeMB: shared ? shared.sizeMB : m.sizeMB,
       installed,
-      sharedFrom: sharedPath ? 'Anarlog' : '',
+      sharedFrom: shared ? shared.source : '',
       active: m.id === activeModelId,
     };
   });
+
+  // Also expose any OTHER ggml-*.bin model already installed on this Mac (zero duplicate downloads!)
+  for (const s of sharedList) {
+    if (usedSharedPaths.has(s.path)) continue;
+    const id = `shared:${s.file}`;
+    list.push({
+      id,
+      name: s.file.replace(/^ggml-|\.bin$/gi, '').replace(/[-_]+/g, ' '),
+      file: s.file,
+      path: s.path,
+      sizeMB: s.sizeMB,
+      speed: 'Local Metal',
+      accuracy: 'Installed',
+      ram: `~${Math.round(s.sizeMB * 1.6)} MB RAM`,
+      desc: `Already installed on this Mac (${s.source}) — ready to use with zero download.`,
+      installed: true,
+      sharedFrom: s.source,
+      active: id === activeModelId,
+    });
+  }
+
+  return list;
 }
 
 async function downloadModel(modelsDir, modelId, onProgress) {
