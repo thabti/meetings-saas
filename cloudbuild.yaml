@@ -43,8 +43,8 @@ steps:
       - --min-instances=0
       - --max-instances=5
       - --timeout=300
-      - --set-env-vars=COOKIE_SECURE=true,ALLOW_DEV_LOGIN=${_ALLOW_DEV_LOGIN}
-      - --set-secrets=DATABASE_URL=meetings-saas-database-url:latest,SESSION_SECRET=meetings-saas-session-secret:latest,SAAS_ENCRYPTION_KEY=meetings-saas-encryption-key:latest
+      - --set-env-vars=APP_BASE_URL=https://meetings-saas-xnu5a54faa-ey.a.run.app,COOKIE_SECURE=true,ALLOW_DEV_LOGIN=${_ALLOW_DEV_LOGIN}
+      - --set-secrets=DATABASE_URL=meetings-saas-database-url:latest,SESSION_SECRET=meetings-saas-session-secret:latest,SAAS_ENCRYPTION_KEY=meetings-saas-encryption-key:latest,GOOGLE_CLIENT_ID=meetings-saas-google-client-id:latest,GOOGLE_CLIENT_SECRET=meetings-saas-google-client-secret:latest
 
 images:
   - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app:${BUILD_ID}
