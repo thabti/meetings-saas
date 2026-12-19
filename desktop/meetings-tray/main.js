@@ -474,11 +474,15 @@ function updateTray(badge = '') {
 function toggleWindow(forceShow = false) {
   if (!win) {
     win = new BrowserWindow({
-      width: 460,
-      height: 600,
+      width: 740,
+      height: 560,
+      minWidth: 620,
+      minHeight: 460,
       show: false,
-      resizable: false,
+      resizable: true,
       title: 'Meetings Sync',
+      titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+      trafficLightPosition: { x: 14, y: 14 },
       backgroundColor: '#fffefa',
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
     });

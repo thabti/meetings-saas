@@ -4,197 +4,317 @@
 <meta charset="utf-8">
 <title>Meetings Sync</title>
 <style>
-:root { --bg:#fffefa; --surface:#fff; --soft:#f5f4ef; --soft2:#eeede7; --line:#e4e3dd; --text:#242421; --text2:#4a4a45; --muted:#6c6d67; --accent:#b4593c; --ok:#1f9d55; --warn:#c27c0e; }
-* { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; padding:16px; -webkit-font-smoothing:antialiased; }
-h1 { font-size:17px; margin:0; letter-spacing:-.01em; }
-.sub { color:var(--muted); margin:1px 0 0; font-size:12px; }
-.tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; background:var(--soft); padding:4px; border-radius:10px; border:1px solid var(--line); margin:12px 0; }
-.tabs button { height:30px; border:0; border-radius:7px; background:transparent; color:var(--text2); font:inherit; font-size:12.5px; font-weight:550; cursor:pointer; }
-.tabs button.on { background:var(--surface); color:var(--text); box-shadow:0 1px 2px rgba(40,30,10,.1); }
-.pane { display:none; } .pane.on { display:block; }
-.card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:11px; }
-.lbl { font-size:10.5px; font-weight:650; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 8px; }
-label.f { display:block; margin-bottom:9px; font-size:12px; font-weight:600; color:var(--text2); }
-label.f input, select { width:100%; height:34px; margin-top:4px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--text); font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace; }
-select { font-family:inherit; }
-.btn { height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:550; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
-.btn:hover:not(:disabled) { background:var(--soft); }
-.btn:disabled { opacity:.45; cursor:default; }
-.btn.pri { background:var(--text); color:#fff; border-color:var(--text); }
-.btn.pri:hover:not(:disabled) { opacity:.9; background:var(--text); }
-.btn.rec { background:var(--accent); color:#fff; border-color:var(--accent); width:100%; height:42px; font-size:14px; border-radius:10px; }
-.btn.rec.live { background:#d4402b; border-color:#d4402b; }
-.btn.full { width:100%; height:38px; font-size:13.5px; }
-.bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.sp { flex:1; }
-.pill { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; background:var(--soft); color:var(--muted); }
-.pill.ok { background:#edf6ef; color:#1f6b3d; }
-.pill.rec { background:#fdecea; color:#9a2f1d; }
-.pill.acc { background:#f9ebe6; color:var(--accent); }
-.meter { height:6px; border-radius:999px; background:var(--soft2); overflow:hidden; margin-top:10px; }
-.meter > i { display:block; height:100%; width:0%; background:var(--accent); transition:width .08s linear; border-radius:999px; }
-.banner { padding:10px 12px; border-radius:10px; font-size:12.5px; margin-bottom:10px; border:1px solid var(--line); background:var(--soft); }
-.banner.ok { background:#edf6ef; border-color:#cfe6d5; color:#1f5a38; }
-.banner.warn { background:#fcf5e4; border-color:#ecd29a; color:#7a520c; }
-.mcard { border:1px solid var(--line); border-radius:12px; padding:12px 13px; margin-bottom:10px; background:var(--surface); transition:border-color .15s, box-shadow .15s; }
-.mcard:hover { border-color:#d4d0c5; }
-.mcard.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset, 0 6px 18px -12px rgba(180,89,60,.35); }
-.mbars { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:7px 0 9px; }
-.mbar-row { font-size:11px; color:var(--muted); }
-.mbar-row span { display:flex; justify-content:space-between; margin-bottom:3px; }
-.mbar-track { height:5px; border-radius:999px; background:var(--soft2); overflow:hidden; }
-.mbar-track > i { display:block; height:100%; border-radius:999px; background:var(--text2); }
-.mbar-track.acc > i { background:var(--accent); }
-.mbar-track.ok > i { background:var(--ok); }
-.mprog-wrap { margin-top:9px; padding:8px 10px; border-radius:9px; background:var(--soft); border:1px solid var(--line); }
-.mprog-hd { display:flex; justify-content:space-between; font-size:11.5px; color:var(--text2); margin-bottom:5px; font-variant-numeric:tabular-nums; }
-.mprog { height:7px; border-radius:999px; background:var(--soft2); overflow:hidden; }
-.mprog > i { display:block; height:100%; background:linear-gradient(90deg, var(--accent), #d97a59); transition:width .15s ease; border-radius:999px; }
-.src { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid #efeee9; }
-.src:last-child { border-bottom:0; }
-.src-meta { flex:1; min-width:0; }
-.src-name { font-weight:600; font-size:12.5px; display:flex; align-items:center; gap:6px; }
-.src-path { font:11px ui-monospace,Menlo,monospace; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.dot { width:7px; height:7px; border-radius:50%; background:#ccc; display:inline-block; }
-.dot.ok { background:var(--ok); }
-.pulse { width:8px; height:8px; border-radius:50%; background:#fff; animation:p 1s infinite; }
-@keyframes p { 50% { opacity:.3; } }
-.log { max-height:96px; overflow:auto; font:11px/1.45 ui-monospace,Menlo,monospace; color:var(--text2); background:var(--soft); border-radius:8px; padding:7px 9px; }
-.priv { font-size:11.5px; color:var(--muted); margin-top:8px; display:flex; align-items:center; gap:6px; }
-.evrow { display:flex; align-items:center; gap:9px; padding:8px 0; border-bottom:1px solid #efeee9; }
-.evrow:last-child { border-bottom:0; }
-.evtime { min-width:54px; font:600 11.5px/1.3 ui-monospace,Menlo,monospace; color:var(--text2); }
-.evmeta { flex:1; min-width:0; }
-.evtitle { font-weight:600; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.evsub { font-size:11px; color:var(--muted); }
-.evacts { display:flex; gap:4px; flex:none; }
-.evacts .btn { height:26px; padding:0 8px; font-size:11px; }
+:root {
+  --bg: #fffefa; --surface: #fff; --sidebar: #f5f4ef; --soft: #f5f4ef; --soft2: #eeede7;
+  --line: #e4e3dd; --line2: #efeee9; --text: #242421; --text2: #4a4a45; --muted: #6c6d67;
+  --accent: #b4593c; --ok: #1f9d55; --warn: #c27c0e; --red: #d4402b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+body { font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+/* Shell: Meetings-style left sidebar + main workspace */
+.shell { display: grid; grid-template-columns: 196px minmax(0, 1fr); height: 100vh; }
+
+/* Left Side Menu */
+.side {
+  background: var(--sidebar); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; padding: 38px 10px 12px;
+  user-select: none; min-width: 0;
+}
+.dragbar { position: fixed; top: 0; left: 0; right: 0; height: 34px; -webkit-app-region: drag; pointer-events: none; z-index: 50; }
+.brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 14px; font-weight: 650; font-size: 14px; letter-spacing: -.01em; }
+.brand img { width: 24px; height: 24px; border-radius: 6px; flex: none; }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav button {
+  height: 35px; padding: 0 10px; border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--text2); font-weight: 500; font-size: 13px;
+  display: flex; align-items: center; gap: 10px; text-align: left; width: 100%;
+  transition: background .12s, color .12s;
+}
+.nav button svg { width: 16px; height: 16px; flex: none; stroke-width: 1.9; }
+.nav button:hover { background: var(--soft2); color: var(--text); }
+.nav button.on { background: var(--surface); color: var(--text); border-color: var(--line); box-shadow: 0 1px 2px rgba(40,30,10,.08); font-weight: 600; }
+.nav .nbadge { margin-left: auto; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; border-radius: 99px; padding: 0 6px; line-height: 16px; }
+.nav .nbadge.ok { background: var(--ok); }
+.sidesp { flex: 1; }
+
+.sidefoot { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+.acct-chip {
+  display: flex; align-items: center; gap: 8px; padding: 7px 9px;
+  border-radius: 9px; background: var(--surface); border: 1px solid var(--line); font-size: 12px;
+}
+.acct-chip .adot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.acct-chip .adot.off { background: var(--warn); }
+.acct-chip > div { flex: 1; min-width: 0; }
+.acct-chip b { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-chip span { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Main Content */
+.main { overflow-y: auto; padding: 28px 26px 32px; background: var(--bg); }
+.pane { display: none; max-width: 640px; }
+.pane.on { display: block; animation: fadeIn .16s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+.phdr { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.phdr h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.015em; line-height: 1.25; }
+.phdr p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 13px; padding: 15px 16px; margin-bottom: 12px; }
+.lbl { font-size: 10.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; }
+label.f { display: block; margin-bottom: 10px; font-size: 12px; font-weight: 600; color: var(--text2); }
+label.f input, select {
+  width: 100%; height: 35px; margin-top: 4px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text);
+  font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+select { font-family: inherit; }
+label.f input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(180,89,60,.14); }
+
+.btn {
+  height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 550;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  transition: background .12s, border-color .12s;
+}
+.btn:hover:not(:disabled) { background: var(--soft); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.pri { background: var(--text); color: #fff; border-color: var(--text); }
+.btn.pri:hover:not(:disabled) { opacity: .9; background: var(--text); }
+.btn.rec { background: var(--accent); color: #fff; border-color: var(--accent); width: 100%; height: 44px; font-size: 14px; font-weight: 600; border-radius: 10px; }
+.btn.rec.live { background: var(--red); border-color: var(--red); }
+.btn.full { width: 100%; height: 36px; }
+.btn.sm { height: 27px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
+
+.bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sp { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--muted); white-space: nowrap; }
+.pill.ok { background: #edf6ef; color: #1f6b3d; }
+.pill.rec { background: #fdecea; color: #9a2f1d; }
+.pill.acc { background: #f9ebe6; color: var(--accent); }
+
+.banner { padding: 11px 13px; border-radius: 11px; font-size: 12.5px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--soft); line-height: 1.45; }
+.banner.ok { background: #edf6ef; border-color: #cfe6d5; color: #1f5a38; }
+.banner.warn { background: #fcf5e4; border-color: #ecd29a; color: #7a520c; }
+
+.meter { height: 7px; border-radius: 999px; background: var(--soft2); overflow: hidden; margin-top: 12px; }
+.meter > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #e07f5f); transition: width .08s linear; border-radius: 999px; }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: p 1s infinite; }
+@keyframes p { 50% { opacity: .3; } }
+
+/* Calendar & Recent Meetings Rows */
+.evrow { display: flex; align-items: center; gap: 11px; padding: 9px 0; border-bottom: 1px solid var(--line2); }
+.evrow:last-child { border-bottom: 0; }
+.evtime { min-width: 62px; font: 600 11.5px/1.3 ui-monospace, Menlo, monospace; color: var(--text2); }
+.evmeta { flex: 1; min-width: 0; }
+.evtitle { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.evsub { font-size: 11.5px; color: var(--muted); }
+.evacts { display: flex; gap: 5px; flex: none; }
+
+/* Model Cards */
+.mcard { border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; margin-bottom: 10px; background: var(--surface); transition: border-color .15s, box-shadow .15s; }
+.mcard:hover { border-color: #d4d0c5; }
+.mcard.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset, 0 6px 18px -12px rgba(180,89,60,.3); }
+.mbars { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 10px; }
+.mbar-row { font-size: 11px; color: var(--muted); }
+.mbar-row span { display: flex; justify-content: space-between; margin-bottom: 3px; }
+.mbar-track { height: 5px; border-radius: 999px; background: var(--soft2); overflow: hidden; }
+.mbar-track > i { display: block; height: 100%; border-radius: 999px; }
+.mbar-track.acc > i { background: var(--accent); }
+.mbar-track.ok > i { background: var(--ok); }
+.mprog-wrap { margin-top: 9px; padding: 8px 10px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line); }
+.mprog-hd { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text2); margin-bottom: 5px; font-variant-numeric: tabular-nums; }
+.mprog { height: 7px; border-radius: 999px; background: var(--soft2); overflow: hidden; }
+.mprog > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #d97a59); transition: width .15s ease; border-radius: 999px; }
+
+/* Sources */
+.src { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line2); }
+.src:last-child { border-bottom: 0; }
+.src-meta { flex: 1; min-width: 0; }
+.src-name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.src-path { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #ccc; display: inline-block; flex: none; }
+.dot.ok { background: var(--ok); }
+.log { max-height: 320px; overflow: auto; font: 11.5px/1.55 ui-monospace, Menlo, monospace; color: var(--text2); background: var(--soft); border-radius: 9px; padding: 10px 12px; }
+.priv { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
 </style>
 </head>
 <body>
-  <div class="bar">
-    <img src="assets/logo.svg" alt="" style="width:30px;height:30px;border-radius:7px;flex:none">
-    <div><h1>Meetings Sync</h1><p class="sub">Privacy-first local recorder &amp; multi-source sync</p></div>
-    <span class="sp"></span>
-    <button class="btn pri" id="syncBtn" style="height:30px">Sync Now</button>
-  </div>
+<div class="dragbar"></div>
+<div class="shell">
+  <!-- LEFT SIDE MENU -->
+  <aside class="side">
+    <div class="brand"><img src="assets/logo.svg" alt=""><span>Meetings Sync</span></div>
+    <nav class="nav">
+      <button class="on" data-tab="calendar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        <span>Calendar</span>
+        <span class="nbadge ok" id="navCalN" hidden></span>
+      </button>
+      <button data-tab="record">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+        <span>Record</span>
+        <span class="nbadge" id="navRecDot" hidden>REC</span>
+      </button>
+      <button data-tab="models">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+        <span>Local Models</span>
+      </button>
+      <button data-tab="sources">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span>Sources</span>
+      </button>
+      <button data-tab="activity">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span>Activity</span>
+      </button>
+    </nav>
 
-  <nav class="tabs">
-    <button class="on" data-tab="record">Record</button>
-    <button data-tab="models">Local Models</button>
-    <button data-tab="sources">Sources</button>
-  </nav>
+    <div class="sidesp"></div>
 
-  <!-- TAB 1: RECORD -->
-  <section class="pane on" id="pane-record">
-    <div id="anarlogBanner" class="banner ok" style="display:none"></div>
-    <div id="callBanner" class="banner ok" style="display:none"></div>
+    <div class="sidefoot">
+      <button class="btn pri full" id="syncBtn">Sync Now</button>
+      <div class="acct-chip" id="sideAcct" style="cursor:pointer" title="Account &amp; Sources">
+        <i class="adot off" id="sideDot"></i>
+        <div><b id="sideName">Not signed in</b><span id="sideEmail">Click to sign in</span></div>
+      </div>
+    </div>
+  </aside>
 
-    <div class="card">
-      <div class="bar" style="margin-bottom:8px">
-        <p class="lbl" style="margin:0">Bot-Free Local Recording</p>
-        <span class="sp"></span>
+  <!-- MAIN WORKSPACE -->
+  <main class="main">
+    <!-- 1. CALENDAR & MEETINGS -->
+    <section class="pane on" id="pane-calendar">
+      <div class="phdr">
+        <div><h1>Today &amp; Upcoming</h1><p>Join meetings and start bot-free local recording in one click.</p></div>
+        <button class="btn sm" id="refCalBtn">Refresh</button>
+      </div>
+      <div id="callBanner" class="banner ok" style="display:none"></div>
+      <div id="anarlogBanner" class="banner ok" style="display:none"></div>
+
+      <div class="card">
+        <p class="lbl">Upcoming Calendar</p>
+        <div id="calList"><p style="color:var(--muted);margin:0;font-size:12.5px">Sign in with Google in Sources to see your calendar meetings.</p></div>
+      </div>
+
+      <div class="card">
+        <p class="lbl">Recent Meetings</p>
+        <div id="recentList"><p style="color:var(--muted);margin:0;font-size:12.5px">Synced meetings will appear here.</p></div>
+      </div>
+    </section>
+
+    <!-- 2. LOCAL RECORDER -->
+    <section class="pane" id="pane-record">
+      <div class="phdr">
+        <div><h1>Local Recorder</h1><p>Privacy-first bot-free capture — system audio + mic transcribed offline.</p></div>
         <span class="pill" id="recTimer">Ready</span>
       </div>
-      <label class="f">Meeting title<input id="recTitle" placeholder="Auto-filled from active call or type a title…" style="font-family:inherit"></label>
-      <button class="btn rec" id="recBtn">Start Local Recording</button>
-      <div class="meter"><i id="recMeter"></i></div>
-      <div id="recErr" style="color:#b4593c;font-size:12px;margin-top:6px"></div>
-      <p class="priv">🔒 Captures system audio + mic on-device. Audio never leaves your Mac.</p>
-    </div>
 
-    <div class="card">
-      <div class="bar" style="margin-bottom:6px">
-        <p class="lbl" style="margin:0">Today &amp; Upcoming Calendar</p>
-        <span class="sp"></span>
-        <button class="btn" id="refCalBtn" style="height:24px;padding:0 8px;font-size:11px">Refresh</button>
+      <div class="card">
+        <label class="f">Meeting title
+          <input id="recTitle" placeholder="Auto-filled from active call or type a title…" style="font-family:inherit">
+        </label>
+        <button class="btn rec" id="recBtn">Start Local Recording</button>
+        <div class="meter"><i id="recMeter"></i></div>
+        <div id="recErr" style="color:var(--accent);font-size:12px;margin-top:8px"></div>
+        <p class="priv">🔒 Audio stays 100% on your Mac. Raw audio is deleted immediately after local transcription.</p>
       </div>
-      <div id="calList"><p class="sub">Sign in with Google in Sources to see your calendar meetings here.</p></div>
-    </div>
 
-    <div class="card">
-      <p class="lbl">Recent Meetings</p>
-      <div id="recentList"><p class="sub">No synced meetings yet.</p></div>
-    </div>
+      <div class="card">
+        <p class="lbl">Smart Auto-Detection (Validated Meeting + Mic)</p>
+        <label class="f">When a real meeting starts (Zoom, Meet, Teams, FaceTime, or Calendar + Mic):
+          <select id="detectMode">
+            <option value="notify">Notify me to start recording (Recommended)</option>
+            <option value="auto">Auto-record &amp; auto-stop when call ends</option>
+            <option value="off">Off (manual recording only)</option>
+          </select>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text2)">
+          <input type="checkbox" id="delAudioChk" checked>Delete raw audio file immediately after local transcription
+        </label>
+      </div>
+    </section>
 
-    <div class="card">
-      <p class="lbl">Smart Auto-Detection (Validated Meeting + Mic)</p>
-      <label class="f">When Zoom, Google Meet, Teams, or FaceTime starts:
-        <select id="detectMode">
-          <option value="notify">Notify me to start recording (Recommended)</option>
-          <option value="auto">Auto-record &amp; auto-stop when call ends</option>
-          <option value="off">Off (manual recording only)</option>
-        </select>
-      </label>
-      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text2)">
-        <input type="checkbox" id="delAudioChk" checked>Delete raw audio file immediately after local transcription
-      </label>
-    </div>
-  </section>
+    <!-- 3. LOCAL WHISPER MODELS -->
+    <section class="pane" id="pane-models">
+      <div class="phdr">
+        <div><h1>Local Whisper Models</h1><p>Apple Silicon Metal GPU models (reuses Anarlog, MacWhisper &amp; Superwhisper automatically).</p></div>
+      </div>
+      <div id="runtimeBanner" class="banner">Checking local Whisper runtime…</div>
+      <div id="modelList"></div>
+    </section>
 
-  <!-- TAB 2: LOCAL WHISPER MODELS -->
-  <section class="pane" id="pane-models">
-    <div id="runtimeBanner" class="banner">Checking local Whisper runtime…</div>
-    <div id="modelList"></div>
-  </section>
+    <!-- 4. SOURCES & ACCOUNT -->
+    <section class="pane" id="pane-sources">
+      <div class="phdr">
+        <div><h1>Sources &amp; Account</h1><p>Connect Meetings Cloud and choose which local folders to watch.</p></div>
+      </div>
 
-  <!-- TAB 3: SOURCES & ACCOUNT -->
-  <section class="pane" id="pane-sources">
-    <div class="card">
-      <p class="lbl">Meetings Cloud Account</p>
-      <div id="signedInBox" style="display:none">
-        <div class="banner ok" style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-          <div><b id="whoName">Connected</b><div id="whoEmail" style="font-size:11.5px;opacity:.85"></div></div>
-          <span class="sp"></span>
-          <button class="btn" id="openBtn" style="height:27px;font-size:11.5px">Open</button>
-          <button class="btn" id="signOutBtn" style="height:27px;font-size:11.5px">Sign out</button>
+      <div class="card">
+        <p class="lbl">Meetings Cloud Account</p>
+        <div id="signedInBox" style="display:none">
+          <div class="banner ok" style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+            <div style="min-width:0;flex:1">
+              <b id="whoName">Connected</b>
+              <div id="whoEmail" style="font-size:11.5px;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>
+            </div>
+            <button class="btn sm" id="openBtn">Open App</button>
+            <button class="btn sm" id="signOutBtn">Sign out</button>
+          </div>
         </div>
+        <div id="signedOutBox">
+          <label class="f">Meetings Cloud URL<input id="serverUrl" placeholder="https://meetings-saas-xxxx.run.app"></label>
+          <button class="btn pri full" id="googleLoginBtn">Sign in with Google</button>
+          <div id="authErr" style="color:var(--accent);font-size:12px;margin-top:6px"></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text2);margin-top:6px">
+          <input type="checkbox" id="loginChk">Launch Meetings Sync automatically at Mac login
+        </label>
       </div>
-      <div id="signedOutBox">
-        <label class="f">Meetings Cloud URL<input id="serverUrl" placeholder="https://meetings-saas-xxxx.run.app"></label>
-        <button class="btn pri full" id="googleLoginBtn">Sign in with Google</button>
-        <div id="authErr" style="color:#b4593c;font-size:12px;margin-top:6px"></div>
-      </div>
-      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-top:8px">
-        <input type="checkbox" id="loginChk">Launch at Mac login
-      </label>
-    </div>
 
-    <div class="card">
-      <div class="bar" style="margin-bottom:6px">
-        <p class="lbl" style="margin:0">Watched Sources</p>
-        <span class="sp"></span>
-        <button class="btn" id="addFolderBtn" style="height:26px;font-size:11.5px">+ Add Folder</button>
+      <div class="card">
+        <div class="bar" style="margin-bottom:8px">
+          <p class="lbl" style="margin:0">Watched Local Sources</p>
+          <span class="sp"></span>
+          <button class="btn sm" id="addFolderBtn">+ Add Folder</button>
+        </div>
+        <div id="sources"></div>
+        <label class="f" style="margin:12px 0 0">Sync previous meetings window
+          <select id="syncDaysSel">
+            <option value="7">Last 7 days</option>
+            <option value="14">Last 14 days (2 weeks · Recommended)</option>
+            <option value="30">Last 30 days</option>
+            <option value="0">All available history</option>
+          </select>
+        </label>
       </div>
-      <div id="sources"></div>
-      <label class="f" style="margin:10px 0 0">Sync previous meetings window
-        <select id="syncDaysSel">
-          <option value="7">Last 7 days</option>
-          <option value="14">Last 14 days (2 weeks · Recommended)</option>
-          <option value="30">Last 30 days</option>
-          <option value="0">All available history</option>
-        </select>
-      </label>
-    </div>
+    </section>
 
-    <div class="card">
-      <p class="lbl">Activity</p>
-      <div class="log" id="logBox">Ready.</div>
-    </div>
-  </section>
+    <!-- 5. ACTIVITY -->
+    <section class="pane" id="pane-activity">
+      <div class="phdr">
+        <div><h1>Sync Activity</h1><p id="actSummary">Live log of local imports, transcriptions, and cloud syncs.</p></div>
+      </div>
+      <div class="card">
+        <div class="log" id="logBox">Ready.</div>
+      </div>
+    </section>
+  </main>
+</div>
 
 <script>
 const $ = s => document.querySelector(s);
 let CFG = null, MODEL_PROG = {}, REC_ACTIVE = false, REC_T0 = 0, REC_INT = null;
 let audioCtx = null, procNode = null, streams = [];
 
-// ---------- Tabs ----------
-document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab));
-  if (b.dataset.tab === 'models') loadModels();
-}));
+function switchTab(name) {
+  document.querySelectorAll('.nav button').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + name));
+  if (name === 'models') loadModels();
+}
+document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+$('#sideAcct').addEventListener('click', () => switchTab('sources'));
 
 // ---------- Audio Capture (System Audio Loopback + Mic -> 16 kHz Mono PCM16) ----------
 function downsampleTo16k(float32, srcRate) {
@@ -210,15 +330,17 @@ function downsampleTo16k(float32, srcRate) {
 
 async function startLocalRecording(forcedTitle) {
   if (REC_ACTIVE) return;
+  switchTab('record');
   $('#recErr').textContent = '';
   const title = (forcedTitle || $('#recTitle').value || '').trim();
+  if (title) $('#recTitle').value = title;
   try {
     const mic = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     streams = [mic];
     let sys = null;
     try {
       sys = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
-      sys.getVideoTracks().forEach(t => t.stop()); // we only need system audio!
+      sys.getVideoTracks().forEach(t => t.stop());
       if (sys.getAudioTracks().length) streams.push(sys);
     } catch {}
 
@@ -235,6 +357,7 @@ async function startLocalRecording(forcedTitle) {
     await window.meetingsTray.recStart(title);
     REC_ACTIVE = true;
     REC_T0 = Date.now();
+    $('#navRecDot').hidden = false;
     procNode.onaudioprocess = (ev) => {
       if (!REC_ACTIVE) return;
       const ch = ev.inputBuffer.getChannelData(0);
@@ -246,9 +369,7 @@ async function startLocalRecording(forcedTitle) {
     clearInterval(REC_INT);
     REC_INT = setInterval(() => {
       const s = Math.floor((Date.now() - REC_T0) / 1000);
-      const mm = String(Math.floor(s / 60)).padStart(2, '0');
-      const ss = String(s % 60).padStart(2, '0');
-      $('#recTimer').textContent = `● ${mm}:${ss}`;
+      $('#recTimer').textContent = `● ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
       $('#recTimer').className = 'pill rec';
     }, 500);
     updateRecBtn(true, false);
@@ -260,6 +381,7 @@ async function startLocalRecording(forcedTitle) {
 async function stopLocalRecording() {
   if (!REC_ACTIVE) return;
   REC_ACTIVE = false;
+  $('#navRecDot').hidden = true;
   clearInterval(REC_INT);
   $('#recMeter').style.width = '0%';
   try { procNode && procNode.disconnect(); } catch {}
@@ -285,7 +407,6 @@ function updateRecBtn(active, transcribing) {
     $('#recTimer').textContent = 'Ready'; $('#recTimer').className = 'pill';
   }
 }
-
 $('#recBtn').addEventListener('click', () => REC_ACTIVE ? stopLocalRecording() : startLocalRecording());
 
 // ---------- Local Model Manager ----------
@@ -304,7 +425,7 @@ async function loadModels() {
     rb.innerHTML = `<b>✓ whisper.cpp ready</b> · Apple Silicon Metal GPU acceleration enabled. Pick any model below to transcribe 100% offline.`;
   } else {
     rb.className = 'banner warn';
-    rb.innerHTML = `<div class="bar"><div><b>One-click local engine setup</b><div style="font-size:11.5px;opacity:.9">Installs the offline Apple Silicon Whisper engine automatically.</div></div><span class="sp"></span><button class="btn pri" id="installWhisperBtn" style="height:28px;font-size:12px">Install now</button></div>`;
+    rb.innerHTML = `<div class="bar"><div><b>One-click local engine setup</b><div style="font-size:11.5px;opacity:.9">Installs the offline Apple Silicon Whisper engine automatically.</div></div><span class="sp"></span><button class="btn pri sm" id="installWhisperBtn">Install now</button></div>`;
     $('#installWhisperBtn')?.addEventListener('click', async (ev) => {
       const b = ev.currentTarget;
       b.disabled = true; b.textContent = 'Installing…';
@@ -318,9 +439,7 @@ async function loadModels() {
     const p = MODEL_PROG[m.id];
     const downloading = p && !p.done;
     const sc = MODEL_SCORES[m.id] || { speed: 75, accuracy: 80 };
-    const eta = downloading && p.speedMBs > 0.1
-      ? `~${Math.max(1, Math.round((p.totalMB - p.downloadedMB) / p.speedMBs))}s left`
-      : '';
+    const eta = downloading && p.speedMBs > 0.1 ? `~${Math.max(1, Math.round((p.totalMB - p.downloadedMB) / p.speedMBs))}s left` : '';
     return `<div class="mcard ${m.active && m.installed ? 'active' : ''}">
       <div class="bar">
         <b>${m.name}</b>
@@ -329,7 +448,7 @@ async function loadModels() {
         <span class="sp"></span>
         <span class="pill">${m.sizeMB} MB</span>
       </div>
-      <p class="sub" style="margin:3px 0 4px">${m.desc}</p>
+      <p style="margin:4px 0 6px;color:var(--muted);font-size:12px">${m.desc}</p>
       <div class="mbars">
         <div class="mbar-row"><span><b>Speed</b><i>${m.speed}</i></span><div class="mbar-track ok"><i style="width:${sc.speed}%"></i></div></div>
         <div class="mbar-row"><span><b>Accuracy</b><i>${m.accuracy}</i></span><div class="mbar-track acc"><i style="width:${sc.accuracy}%"></i></div></div>
@@ -339,9 +458,9 @@ async function loadModels() {
         <span class="sp"></span>
         ${downloading ? `<span class="pill acc">Downloading…</span>`
           : m.installed
-            ? `${m.active ? '<span class="pill ok">✓ Active for local recording</span>' : `<button class="btn" data-mact="${m.id}" style="height:26px;font-size:11.5px">Select model</button>`}
-               ${m.sharedFrom ? '' : `<button class="btn" data-mdel="${m.id}" style="height:26px;font-size:11.5px;color:#b4593c">Delete</button>`}`
-            : `<button class="btn pri" data-mdl="${m.id}" style="height:28px;font-size:12px">Download (${m.sizeMB} MB)</button>`}
+            ? `${m.active ? '<span class="pill ok">✓ Active for local recording</span>' : `<button class="btn sm" data-mact="${m.id}">Select model</button>`}
+               ${m.sharedFrom ? '' : `<button class="btn sm" data-mdel="${m.id}" style="color:var(--accent)">Delete</button>`}`
+            : `<button class="btn pri sm" data-mdl="${m.id}">Download (${m.sizeMB} MB)</button>`}
       </div>
       ${downloading ? `<div class="mprog-wrap">
         <div class="mprog-hd"><span><b>${p.percent}%</b> · ${p.downloadedMB} / ${p.totalMB} MB</span><span>${p.speedMBs} MB/s${eta ? ' · ' + eta : ''}</span></div>
@@ -355,7 +474,7 @@ $('#modelList').addEventListener('click', async e => {
   const dl = e.target.closest('[data-mdl]');
   if (dl) {
     const id = dl.dataset.mdl;
-    MODEL_PROG[id] = { percent: 1, speedMBs: 0 };
+    MODEL_PROG[id] = { percent: 1, downloadedMB: 0, totalMB: 1, speedMBs: 0 };
     loadModels();
     const res = await window.meetingsTray.downloadModel(id);
     delete MODEL_PROG[id];
@@ -368,18 +487,21 @@ $('#modelList').addEventListener('click', async e => {
   const del = e.target.closest('[data-mdel]');
   if (del) { await window.meetingsTray.deleteModel(del.dataset.mdel); loadModels(); }
 });
-
 window.meetingsTray.onModelProgress((prog) => {
   MODEL_PROG[prog.modelId] = prog;
   if ($('#pane-models').classList.contains('on')) loadModels();
 });
 
-// ---------- State & Sources ----------
+// ---------- Render State ----------
 function render(data) {
   CFG = data.config;
   const authed = Boolean(CFG.serverUrl && CFG.token);
   $('#signedInBox').style.display = authed ? 'block' : 'none';
   $('#signedOutBox').style.display = authed ? 'none' : 'block';
+  $('#sideDot').className = 'adot' + (authed ? '' : ' off');
+  $('#sideName').textContent = authed ? (CFG.userName || 'Connected') : 'Not signed in';
+  $('#sideEmail').textContent = authed ? (CFG.userEmail || CFG.serverUrl.replace(/^https?:\/\//, '')) : 'Click to sign in';
+
   if (authed) {
     $('#whoName').textContent = '✓ ' + (CFG.userName || 'Connected');
     $('#whoEmail').textContent = (CFG.userEmail || '') + ' · ' + CFG.serverUrl.replace(/^https?:\/\//, '');
@@ -390,7 +512,7 @@ function render(data) {
   const ab = $('#anarlogBanner');
   if (data.anarlog && data.anarlog.installed) {
     ab.style.display = 'block';
-    ab.innerHTML = `<b>✓ Anarlog detected on this Mac</b> · Your Anarlog recordings &amp; transcripts sync automatically — no duplicate recorder needed. Any Whisper models from Anarlog are reused automatically.`;
+    ab.innerHTML = `<b>✓ Anarlog detected on this Mac</b> · Recordings &amp; Whisper models from Anarlog are synced and reused automatically.`;
   } else {
     ab.style.display = 'none';
   }
@@ -398,64 +520,60 @@ function render(data) {
   const cb = $('#callBanner');
   if (data.detectedCall) {
     cb.style.display = 'block';
-    cb.innerHTML = `<div class="bar"><div><b>● ${data.detectedCall.app} detected:</b> ${data.detectedCall.title}${data.detectedCall.micActive ? ' · <span class="pill ok">Mic active</span>' : ''}</div><span class="sp"></span>${!REC_ACTIVE ? `<button class="btn pri" id="quickRecDetBtn" style="height:26px;font-size:11.5px">Record</button>` : ''}</div>`;
+    cb.innerHTML = `<div class="bar"><div><b>● ${data.detectedCall.app} detected:</b> ${data.detectedCall.title}${data.detectedCall.micActive ? ' · <span class="pill ok">Mic active</span>' : ''}</div><span class="sp"></span>${!REC_ACTIVE ? `<button class="btn pri sm" id="quickRecDetBtn">Record</button>` : ''}</div>`;
     $('#quickRecDetBtn')?.addEventListener('click', () => startLocalRecording(data.detectedCall.title));
     if (!$('#recTitle').matches(':focus') && !REC_ACTIVE) $('#recTitle').value = data.detectedCall.title;
   } else {
     cb.style.display = 'none';
   }
 
-  // Render Today & Upcoming Calendar list with Join / Record / Join & Record
-  const calEl = $('#calList');
+  // Today & Upcoming Calendar
   const evs = data.calendarEvents || [];
-  if (calEl) {
-    if (!authed) {
-      calEl.innerHTML = '<p class="sub">Sign in with Google in the Sources tab to see &amp; join your calendar meetings.</p>';
-    } else if (!evs.length) {
-      calEl.innerHTML = '<p class="sub">No upcoming meetings on your calendar.</p>';
-    } else {
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const nowHM = new Date().toTimeString().slice(0, 5);
-      calEl.innerHTML = evs.slice(0, 6).map((e, i) => {
-        const isToday = e.date === todayStr;
-        const isLive = isToday && !e.all_day && e.start && e.start <= nowHM && (!e.end || e.end > nowHM);
-        const dayLbl = isToday ? (isLive ? '<span class="pill ok">Live</span>' : (e.start || 'All day')) : `${e.date.slice(5)} ${e.start || ''}`;
-        const ppl = (e.people || []).length;
-        return `<div class="evrow">
-          <div class="evtime">${dayLbl}</div>
-          <div class="evmeta">
-            <div class="evtitle" title="${e.title}">${e.title}</div>
-            <div class="evsub">${e.end ? `${e.start}–${e.end}` : (e.start || 'All day')}${ppl ? ` · ${ppl} attendee${ppl === 1 ? '' : 's'}` : ''}</div>
-          </div>
-          <div class="evacts">
-            ${e.join ? `<button class="btn pri" data-joinrec="${i}" title="Open meeting link &amp; start local recording">Join &amp; Rec</button>` : ''}
-            <button class="btn" data-rec-ev="${i}" title="Start recording this meeting">Rec</button>
-          </div>
-        </div>`;
-      }).join('');
-      window._CAL_EVS = evs.slice(0, 6);
-    }
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todaysCount = evs.filter(e => e.date === todayStr).length;
+  $('#navCalN').hidden = !todaysCount;
+  $('#navCalN').textContent = String(todaysCount);
+
+  const calEl = $('#calList');
+  if (!authed) {
+    calEl.innerHTML = '<p style="color:var(--muted);margin:0;font-size:12.5px">Sign in with Google in <b>Sources</b> to see and join your calendar meetings.</p>';
+  } else if (!evs.length) {
+    calEl.innerHTML = '<p style="color:var(--muted);margin:0;font-size:12.5px">No upcoming meetings on your calendar.</p>';
+  } else {
+    const nowHM = new Date().toTimeString().slice(0, 5);
+    calEl.innerHTML = evs.slice(0, 8).map((e, i) => {
+      const isToday = e.date === todayStr;
+      const isLive = isToday && !e.all_day && e.start && e.start <= nowHM && (!e.end || e.end > nowHM);
+      const dayLbl = isToday ? (isLive ? '<span class="pill ok">Live</span>' : (e.start || 'All day')) : `${e.date.slice(5)} ${e.start || ''}`;
+      const ppl = (e.people || []).length;
+      return `<div class="evrow">
+        <div class="evtime">${dayLbl}</div>
+        <div class="evmeta">
+          <div class="evtitle" title="${e.title}">${e.title}</div>
+          <div class="evsub">${e.end ? `${e.start}–${e.end}` : (e.start || 'All day')}${ppl ? ` · ${ppl} attendee${ppl === 1 ? '' : 's'}` : ''}</div>
+        </div>
+        <div class="evacts">
+          ${e.join ? `<button class="btn pri sm" data-joinrec="${i}">Join &amp; Rec</button>` : ''}
+          <button class="btn sm" data-rec-ev="${i}">Rec</button>
+        </div>
+      </div>`;
+    }).join('');
+    window._CAL_EVS = evs.slice(0, 8);
   }
 
-  // Render Recent Meetings list
-  const recEl = $('#recentList');
+  // Recent Meetings
   const recMs = data.recentMeetings || [];
-  if (recEl) {
-    if (!recMs.length) {
-      recEl.innerHTML = '<p class="sub">Synced meetings will appear here.</p>';
-    } else {
-      recEl.innerHTML = recMs.slice(0, 5).map(m => `
-        <div class="evrow">
-          <div class="evtime">${(m.date || '').slice(5)}</div>
-          <div class="evmeta">
-            <div class="evtitle" title="${m.title}">${m.title}</div>
-            <div class="evsub">${m.start ? m.start + ' · ' : ''}${m.source || 'synced'}</div>
-          </div>
-          <div class="evacts"><button class="btn" data-open-mtg="${m.id}">Open</button></div>
+  $('#recentList').innerHTML = recMs.length
+    ? recMs.slice(0, 6).map(m => `
+      <div class="evrow">
+        <div class="evtime">${(m.date || '').slice(5)}</div>
+        <div class="evmeta">
+          <div class="evtitle" title="${m.title}">${m.title}</div>
+          <div class="evsub">${m.start ? m.start + ' · ' : ''}${m.source || 'synced'}</div>
         </div>
-      `).join('');
-    }
-  }
+        <div class="evacts"><button class="btn sm" data-open-mtg="${m.id}">Open</button></div>
+      </div>`).join('')
+    : '<p style="color:var(--muted);margin:0;font-size:12.5px">Synced meetings will appear here.</p>';
 
   $('#detectMode').value = CFG.detectMode || 'notify';
   $('#delAudioChk').checked = CFG.deleteAudioAfterTranscribe !== false;
@@ -471,14 +589,14 @@ function render(data) {
         <div class="src-name"><i class="dot ${s.exists ? 'ok' : ''}"></i>${s.name}</div>
         <div class="src-path" title="${s.path}">${s.path || '(no path set)'}</div>
       </div>
-      <button class="btn" data-pick="${idx}" style="height:25px;padding:0 8px;font-size:11px">Change</button>
-      ${s.kind === 'folder' && idx > 2 ? `<button class="btn" data-rm="${idx}" style="height:25px;padding:0 8px;font-size:11px">×</button>` : ''}
+      <button class="btn sm" data-pick="${idx}">Change</button>
+      ${s.kind === 'folder' && idx > 2 ? `<button class="btn sm" data-rm="${idx}">×</button>` : ''}
     </div>
   `).join('');
 
-  $('#logBox').innerHTML = (data.logs || []).length
-    ? data.logs.map(l => `<div>${l}</div>`).join('')
-    : 'Ready.';
+  const tracked = Object.keys(data.state?.hashes || {}).length;
+  $('#actSummary').textContent = `${tracked} local meeting${tracked === 1 ? '' : 's'} tracked${data.state?.lastSync ? ' · Last sync ' + new Date(data.state.lastSync).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : ''}`;
+  $('#logBox').innerHTML = (data.logs || []).length ? data.logs.map(l => `<div>${l}</div>`).join('') : 'Ready.';
 }
 
 async function saveCfg() {
@@ -527,19 +645,17 @@ $('#sources').addEventListener('change', async e => {
   const en = e.target.closest('[data-en]');
   if (en) { CFG.sources[+en.dataset.en].enabled = en.checked; await saveCfg(); }
 });
-
-$('#refCalBtn')?.addEventListener('click', async (ev) => {
+$('#refCalBtn').addEventListener('click', async (ev) => {
   const b = ev.currentTarget; b.disabled = true; b.textContent = '…';
   await window.meetingsTray.refreshCalendar();
   b.disabled = false; b.textContent = 'Refresh';
 });
-$('#calList')?.addEventListener('click', async e => {
+$('#calList').addEventListener('click', async e => {
   const jr = e.target.closest('[data-joinrec]');
   if (jr) {
     const evObj = (window._CAL_EVS || [])[+jr.dataset.joinrec];
     if (!evObj) return;
     if (evObj.join) await window.meetingsTray.openUrl(evObj.join);
-    $('#recTitle').value = evObj.title || '';
     startLocalRecording(evObj.title);
     return;
   }
@@ -547,11 +663,10 @@ $('#calList')?.addEventListener('click', async e => {
   if (re) {
     const evObj = (window._CAL_EVS || [])[+re.dataset.recEv];
     if (!evObj) return;
-    $('#recTitle').value = evObj.title || '';
     startLocalRecording(evObj.title);
   }
 });
-$('#recentList')?.addEventListener('click', e => {
+$('#recentList').addEventListener('click', e => {
   const om = e.target.closest('[data-open-mtg]');
   if (om && CFG?.serverUrl) {
     window.meetingsTray.openUrl(CFG.serverUrl.replace(/\/+$/, '') + '/#note=' + encodeURIComponent(om.dataset.openMtg));
@@ -561,7 +676,7 @@ $('#recentList')?.addEventListener('click', e => {
 window.meetingsTray.onAutoRecCmd(({ action, title }) => {
   if (action === 'start') startLocalRecording(title);
   else if (action === 'stop') stopLocalRecording();
-  else if (action === 'prefill' && title) $('#recTitle').value = title;
+  else if (action === 'prefill' && title) { switchTab('record'); $('#recTitle').value = title; }
 });
 window.meetingsTray.onUpdate(render);
 window.meetingsTray.getState().then(render);
