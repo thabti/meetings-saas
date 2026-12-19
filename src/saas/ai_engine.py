@@ -90,10 +90,10 @@ PROVIDERS: dict[str, dict[str, Any]] = {
             "gemini-2.5-pro",
             "gemini-2.5-flash",
         ],
-        "prefix": "AIza",
-        "placeholder": "AIzaSy...",
-        "help_url": "https://aistudio.google.com/app/apikey",
-        "about": "Google AI Studio Gemini API key.",
+        "prefix": ("AIza", "AQ."),   # AI Studio issues both: standard keys (AIza…) and newer auth keys (AQ.…)
+        "placeholder": "AIzaSy… or AQ.…",
+        "help_url": "https://aistudio.google.com/api-keys",
+        "about": "Google AI Studio Gemini API key (AIza… or AQ.…).",
     },
 }
 
@@ -119,8 +119,9 @@ def validate_credential(provider: str, secret: str, model: str = "") -> str | No
     if len(s) > 600 or any(c.isspace() for c in s):
         return "Token/key cannot contain spaces or exceed 600 characters."
     prefix = PROVIDERS[provider]["prefix"]
-    if prefix and not s.startswith(prefix):
-        return f"{PROVIDERS[provider]['name']} values typically start with '{prefix}'."
+    prefixes = (prefix,) if isinstance(prefix, str) else tuple(prefix or ())
+    if prefixes and not s.startswith(prefixes):
+        return f"{PROVIDERS[provider]['name']} values typically start with " + " or ".join(f"'{p}'" for p in prefixes) + "."
     if model and (len(model) > 120 or any(c.isspace() for c in model.strip())):
         return "Model name cannot contain spaces."
     return None
@@ -502,8 +503,8 @@ class AIEngine:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         resp = httpx.post(
             url,
-            params={"key": api_key},
-            headers={"Content-Type": "application/json"},
+            # the header (Google's documented way) works for both AIza… and AQ.… keys; some AQ. keys reject ?key=
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             json={
                 "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -515,6 +516,9 @@ class AIEngine:
             timeout=timeout,
         )
         if resp.status_code >= 400:
+            if "ACCESS_TOKEN_TYPE_UNSUPPORTED" in resp.text:
+                raise AIError("Google refused this key (ACCESS_TOKEN_TYPE_UNSUPPORTED). Create a new key at "
+                              "aistudio.google.com/api-keys in a project with the Gemini API enabled, then paste it again.")
             raise AIError(f"Gemini HTTP {resp.status_code}: {resp.text[:300]}")
         data = resp.json()
         candidates = data.get("candidates") or []

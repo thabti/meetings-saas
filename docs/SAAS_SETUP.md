@@ -77,7 +77,7 @@ Authenticated users configure their AI provider under **Connections & AI** in th
 2. **Anthropic API Key** (`sk-ant-...`) — direct Messages API.
 3. **OpenAI API Key** (`sk-...`) — direct Chat Completions API with strict JSON schema.
 4. **OpenRouter API Key** (`sk-or-...`) — routes to Claude, GPT, Gemini, Llama via OpenRouter.
-5. **Google Gemini API Key** (`AIza...`) — direct Gemini Generative Language API.
+5. **Google Gemini API Key** (`AIza...` or the newer `AQ....` from aistudio.google.com/api-keys) — direct Gemini Generative Language API.
 
 ### Platform / Team Fallback Key (Operator-supplied)
 If you want users to get AI immediately without entering their own key, set any of these environment variables (or Secret Manager secrets on Cloud Run):

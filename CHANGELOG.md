@@ -2,6 +2,10 @@
 
 ## Unreleased (2026-12-19)
 
+- **New Google AI Studio keys accepted:** Gemini now takes the newer `AQ.…` keys from aistudio.google.com/api-keys as
+  well as `AIza…` keys. Keys are sent in the `x-goog-api-key` header (Google's documented way) instead of the URL, and
+  Google's `ACCESS_TOKEN_TYPE_UNSUPPORTED` refusal now says what to do.
+
 - **Model lists come from your key:** the Model dropdown (Settings → AI and the setup wizard) now asks the provider
   which models your key can use (OpenAI, Anthropic / Claude token, Gemini, OpenRouter) when you open a provider or
   paste a key, newest first, with embedding, speech, image and dated-snapshot models left out

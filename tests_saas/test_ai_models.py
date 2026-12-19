@@ -69,3 +69,29 @@ def test_models_for_falls_back_without_key_or_on_refused_key(monkeypatch):
     assert r["source"] == "fallback" and "refused" in r["error"]
     monkeypatch.setattr(ai_engine, "_get_json", fake({"api.openai.com": {"data": [{"id": "gpt-6.3", "created": 1}]}}))
     assert eng.models_for({"id": "u"}, "openai", "sk-good") == {"models": ["gpt-6.3"], "source": "live", "error": ""}
+
+
+def test_gemini_accepts_standard_and_new_auth_keys():
+    from saas.ai_engine import validate_credential
+    assert validate_credential("gemini", "AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE0") is None
+    assert validate_credential("gemini", "AQ.FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKE") is None
+    assert "AQ." in validate_credential("gemini", "sk-not-a-gemini-key")
+    assert validate_credential("openai", "sk-proj-FAKE") is None          # single-prefix providers unchanged
+
+
+def test_gemini_key_sent_in_header_not_url(monkeypatch):
+    from saas.config import Settings
+    seen = {}
+
+    class R:
+        status_code = 200
+        text = ""
+        def json(self): return {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
+
+    def post(url, params=None, headers=None, json=None, timeout=None):
+        seen.update(url=url, params=params, headers=headers)
+        return R()
+    monkeypatch.setattr(ai_engine.httpx, "post", post)
+    eng = ai_engine.AIEngine(FakeDB(), None, Settings())
+    assert eng._call_gemini("AQ.FAKEKEY", "gemini-x", "hi", {"type": "object"}, 5) == {"ok": True}
+    assert seen["headers"]["x-goog-api-key"] == "AQ.FAKEKEY" and not seen["params"] and "AQ." not in seen["url"]
