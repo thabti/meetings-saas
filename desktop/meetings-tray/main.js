@@ -57,7 +57,7 @@ function writeJson(p, data) {
 function getConfig() {
   const saved = readJson(cfgPath(), {});
   return {
-    serverUrl: saved.serverUrl || '',
+    serverUrl: saved.serverUrl || process.env.MEETINGS_CLOUD_URL || '',
     token: saved.token || '',
     userEmail: saved.userEmail || '',
     userName: saved.userName || '',

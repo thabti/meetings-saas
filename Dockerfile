@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY --chown=app:app src /app/src
 COPY --chown=app:app docs /app/docs
+COPY --chown=app:app desktop/meetings-tray /app/desktop/meetings-tray
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/src \

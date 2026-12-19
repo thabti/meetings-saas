@@ -1078,11 +1078,20 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         base = cfg.app_base_url or str(request.base_url).rstrip("/")
         return PlainTextResponse(render_install_script(base), media_type="text/x-shellscript; charset=utf-8")
 
+    _gh_dmg_cache: dict[str, Any] = {"ok": False, "checked_at": 0.0}
+    GH_DMG_URL = "https://github.com/thabti/meetings-saas/releases/latest/download/Meetings-Sync-macOS.dmg"
+
     @app.get("/download/mac-tray")
-    def download_mac_tray():
+    def download_mac_tray(request: Request):
+        import io
+        import time
+        import zipfile
+        import httpx
+
         if cfg.mac_tray_dmg_url:
             return RedirectResponse(url=cfg.mac_tray_dmg_url, status_code=302)
-        dist_dir = Path(__file__).resolve().parents[2] / "desktop" / "meetings-tray" / "dist"
+        tray_dir = Path(__file__).resolve().parents[2] / "desktop" / "meetings-tray"
+        dist_dir = tray_dir / "dist"
         if dist_dir.exists():
             dmgs = sorted(dist_dir.glob("*.dmg"), key=lambda p: p.stat().st_mtime, reverse=True)
             if dmgs:
@@ -1091,9 +1100,42 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
                     media_type="application/x-apple-diskimage",
                     filename="Meetings-Sync-macOS.dmg",
                 )
-        return RedirectResponse(
-            url="https://github.com/thabti/meetings-saas/releases/latest/download/Meetings-Sync-macOS.dmg",
-            status_code=302,
+
+        # Check if the GitHub Release .dmg exists (cached for 5 minutes) — never redirect to a 404
+        now = time.time()
+        if now - float(_gh_dmg_cache["checked_at"]) > 300:
+            try:
+                r = httpx.head(GH_DMG_URL, follow_redirects=True, timeout=4.0)
+                _gh_dmg_cache["ok"] = r.status_code == 200
+            except Exception:
+                _gh_dmg_cache["ok"] = False
+            _gh_dmg_cache["checked_at"] = now
+        if _gh_dmg_cache["ok"]:
+            return RedirectResponse(url=GH_DMG_URL, status_code=302)
+
+        # Guaranteed zero-404 fallback: stream a ready-to-run macOS zip with double-clickable launcher
+        base_url = (cfg.app_base_url or str(request.base_url)).rstrip("/")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            if tray_dir.exists():
+                for p in sorted(tray_dir.iterdir()):
+                    if p.is_file() and p.name in ("package.json", "main.js", "preload.js", "detector.js", "transcriber.js", "renderer.html", "README.md"):
+                        zf.write(p, f"Meetings-Sync/{p.name}")
+            launcher = (
+                "#!/bin/sh\n"
+                "cd \"$(dirname \"$0\")\"\n"
+                "echo \"Starting Meetings Sync...\"\n"
+                f"export MEETINGS_CLOUD_URL=\"{base_url}\"\n"
+                "if [ ! -d node_modules ]; then npm install --no-audit --no-fund; fi\n"
+                "npm start\n"
+            )
+            info = zipfile.ZipInfo("Meetings-Sync/Launch Meetings Sync.command")
+            info.external_attr = 0o755 << 16
+            zf.writestr(info, launcher)
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="Meetings-Sync-macOS.zip"'},
         )
 
     @app.get("/api/tokens")
