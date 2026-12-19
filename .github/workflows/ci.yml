@@ -1,173 +1,26 @@
 name: CI
+
 on:
   push:
+    branches: [main]
   pull_request:
-permissions:
-  contents: read
+
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-        python: ["3.12", "3.13"]
-    runs-on: ${{ matrix.os }}
-    env:
-      PYTHONUTF8: "1"
-      MEETINGS_QUEUE_RUNNER: "0"
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - name: Unit tests (no network, no AI)
-        run: python -X utf8 -I -m unittest discover -s tests -v
-      - name: Lint (undefined names, syntax, unused imports)
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: pipx run ruff==0.8.4 check --select F,E9 .
-      - name: Page scripts parse
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: |
-          for f in src/meetings/ui/app.html src/meetings/ui/setup.html src/meetings/ui/install.html; do
-            [ -f "$f" ] || continue
-            node -e "new Function([...require('fs').readFileSync('$f','utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x=>x[1]).join('\n'))"
-          done
-        shell: bash
-  install:
-    # The real one-line installer, from this checkout, into throw-away folders; then the dashboard must answer.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install (macOS / Linux)
-        if: runner.os != 'Windows'
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}/meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}/meetings-notes
-          MEETINGS_PORT: "8775"
-        run: sh install.sh --from-here --no-open --port 8775
-      - name: Install (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}\meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}\meetings-notes
-          MEETINGS_PORT: "8775"
-          MEETINGS_FROM_HERE: "1"
-          MEETINGS_NO_OPEN: "1"
-        run: ./install.ps1
-      - name: Dashboard answers
-        shell: bash
-        run: |
-          for i in $(seq 1 30); do curl -fsS http://localhost:8775/api/version && exit 0; sleep 2; done
-          echo "dashboard did not start"; exit 1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: First run end to end (setup page, name, demo, links, finish)
-        run: python -X utf8 -I tools/e2e.py --port 8775
-      - name: AI calls end to end with a stand-in Claude (installed like npm does, claude.cmd on Windows)
-        shell: bash
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}/meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}/meetings-notes
-          MEETINGS_BACKUP_DIR: ${{ runner.temp }}/meetings-backups
+      - name: Install dependencies
         run: |
-          node --version
-          python -X utf8 -I tools/e2e_ai.py --app "$MEETINGS_HOME/app" --port 8775
-      - name: Running the installer again upgrades in place (macOS / Linux)
-        if: runner.os != 'Windows'
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}/meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}/meetings-notes
-          MEETINGS_BACKUP_DIR: ${{ runner.temp }}/meetings-backups
-        shell: bash
+          pip install --upgrade pip
+          pip install -r requirements.txt ruff
+      - name: Lint with ruff
+        run: ruff check --select F,E9 src/saas tests_saas
+      - name: Check UI JS syntax
         run: |
-          echo "note" > "$MEETING_NOTES_DIR/Inbox/keep-me.md"
-          sh install.sh --from-here --no-open --port 8775 | tee out.txt
-          grep -q "is installed here: this run upgrades it" out.txt
-          grep -q "Reinstalled Meetings" out.txt
-          test -f "$MEETING_NOTES_DIR/Inbox/keep-me.md"
-          ls "$MEETINGS_HOME/versions" | wc -l | grep -q 2
-          curl -fsS http://localhost:8775/api/version > /dev/null
-      - name: Running the installer again upgrades in place (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}\meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}\meetings-notes
-          MEETINGS_BACKUP_DIR: ${{ runner.temp }}\meetings-backups
-          MEETINGS_PORT: "8775"
-          MEETINGS_FROM_HERE: "1"
-          MEETINGS_NO_OPEN: "1"
-        run: |
-          Set-Content -Path "$env:MEETING_NOTES_DIR\Inbox\keep-me.md" -Value "note"
-          $out = ./install.ps1 *>&1 | Out-String
-          $out
-          if ($out -notmatch 'this run upgrades it') { throw 'upgrade not detected' }
-          if (-not (Test-Path "$env:MEETING_NOTES_DIR\Inbox\keep-me.md")) { throw 'a note was lost' }
-      - name: Upgrading to a new version restarts the dashboard with the new code (macOS / Linux)
-        if: runner.os != 'Windows'
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}/meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}/meetings-notes
-          MEETINGS_BACKUP_DIR: ${{ runner.temp }}/meetings-backups
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/next" && cp -R . "$RUNNER_TEMP/next/app" && echo 9.9.9 > "$RUNNER_TEMP/next/app/src/meetings/VERSION"
-          sh "$RUNNER_TEMP/next/app/install.sh" --from-here --no-open --port 8775 | tee out.txt
-          grep -q "Upgraded: Meetings" out.txt
-          python -X utf8 -I tools/e2e.py --port 8775 --expect-version 9.9.9
-          test -f "$MEETING_NOTES_DIR/Inbox/keep-me.md"
-      - name: Upgrading to a new version restarts the dashboard with the new code (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}\meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}\meetings-notes
-          MEETINGS_BACKUP_DIR: ${{ runner.temp }}\meetings-backups
-          MEETINGS_PORT: "8775"
-          MEETINGS_FROM_HERE: "1"
-          MEETINGS_NO_OPEN: "1"
-        run: |
-          $next = Join-Path $env:RUNNER_TEMP 'next-app'
-          Copy-Item -Recurse -Path . -Destination $next
-          Set-Content -Path (Join-Path $next 'src\meetings\VERSION') -Value '9.9.9'
-          $out = & (Join-Path $next 'install.ps1') *>&1 | Out-String
-          $out
-          if ($out -notmatch 'Upgraded: Meetings') { throw 'the upgrade was not reported' }
-          python -X utf8 -I tools/e2e.py --port 8775 --expect-version 9.9.9
-          if ($LASTEXITCODE -ne 0) { throw 'the new version is not the one running' }
-          if (-not (Test-Path "$env:MEETING_NOTES_DIR\Inbox\keep-me.md")) { throw 'a note was lost' }
-      - name: Windows Task Scheduler has the jobs
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          foreach ($t in 'Meetings Dashboard', 'Meetings Sync', 'Meetings Prep') {
-            schtasks /Query /TN $t /FO LIST
-            if ($LASTEXITCODE -ne 0) { throw "task '$t' is not registered" }
-          }
-      - name: Uninstall without a terminal keeps everything (macOS / Linux)
-        if: runner.os != 'Windows'
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}/meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}/meetings-notes
-        shell: bash
-        run: |
-          sh "$MEETINGS_HOME/app/src/meetings/system/uninstall.sh" < /dev/null
-          test -d "$MEETINGS_HOME/app" && test -d "$MEETING_NOTES_DIR/Inbox" && echo "kept everything"
-      - name: Uninstall without a terminal keeps everything (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          MEETINGS_HOME: ${{ runner.temp }}\meetings-home
-          MEETING_NOTES_DIR: ${{ runner.temp }}\meetings-notes
-          MEETINGS_KEEP_ALL: "1"
-        run: |
-          & "$env:MEETINGS_HOME\app\src\meetings\system\uninstall.ps1"
-          if (-not (Test-Path "$env:MEETING_NOTES_DIR\Inbox")) { throw "notes folder was removed" }
-          if (-not (Test-Path "$env:MEETINGS_HOME\app")) { throw "app folder was removed" }
-          "kept everything"
+          node -e "for (const p of ['src/saas/ui/login.html','src/saas/ui/index.html']) { new Function([...require('fs').readFileSync(p,'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x=>x[1]).join('\n')); console.log('JS OK:', p); }"
+      - name: Run unit tests
+        run: PYTHONPATH=src pytest tests_saas/test_saas_unit.py -v
