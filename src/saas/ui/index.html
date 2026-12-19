@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Meetings Cloud</title>
+  <style>
+    :root { --bg:#fbfaf7; --side:#f4f2ec; --card:#ffffff; --ink:#18181b; --muted:#6b7280; --line:#e7e5e0; --accent:#4f46e5; --accent-soft:#eef2ff; --ok:#059669; --ok-soft:#ecfdf5; --warn:#d97706; --warn-soft:#fffbeb; --err:#dc2626; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif; background:var(--bg); color:var(--ink); display:flex; min-height:100vh; }
+    aside { width:240px; background:var(--side); border-right:1px solid var(--line); padding:18px 14px; display:flex; flex-direction:column; gap:6px; position:sticky; top:0; height:100vh; }
+    .brand { display:flex; align-items:center; gap:10px; padding:6px 8px 16px; }
+    .logo { width:30px; height:30px; border-radius:8px; background:var(--accent); color:#fff; display:grid; place-items:center; font-weight:700; }
+    .nav-btn { display:flex; align-items:center; justify-content:space-between; width:100%; padding:9px 12px; border:0; background:transparent; border-radius:8px; font-size:14px; font-weight:500; color:var(--ink); cursor:pointer; text-align:left; }
+    .nav-btn:hover { background:rgba(0,0,0,.04); }
+    .nav-btn.active { background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.05); color:var(--accent); font-weight:600; }
+    .badge { font-size:11px; padding:2px 7px; border-radius:999px; background:var(--line); color:var(--muted); }
+    .nav-btn.active .badge { background:var(--accent-soft); color:var(--accent); }
+    .spacer { flex:1; }
+    .user-box { padding:10px; border-top:1px solid var(--line); font-size:12px; }
+    .user-name { font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .user-email { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:8px; }
+    main { flex:1; padding:26px 32px; max-width:1180px; width:100%; }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:22px; flex-wrap:wrap; }
+    h1 { margin:0; font-size:24px; letter-spacing:-0.02em; }
+    .btn { display:inline-flex; align-items:center; gap:6px; padding:8px 13px; border-radius:8px; font-size:13px; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; text-decoration:none; }
+    .btn:hover { background:#f5f5f4; }
+    .btn-primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .btn-primary:hover { background:#4338ca; }
+    .btn-sm { padding:5px 10px; font-size:12px; }
+    .grid-4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px; margin-bottom:22px; }
+    .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+    .stat-k { font-size:12px; color:var(--muted); margin-bottom:6px; }
+    .stat-v { font-size:26px; font-weight:700; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+    .card h2 { margin:0 0 12px; font-size:16px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:11px 0; border-top:1px solid var(--line); }
+    .row:first-of-type { border-top:0; }
+    .pill { display:inline-block; font-size:11px; padding:3px 8px; border-radius:999px; border:1px solid var(--line); background:#f8f7f3; color:var(--ink); }
+    .pill.ok { background:var(--ok-soft); border-color:#a7f3d0; color:var(--ok); }
+    .pill.warn { background:var(--warn-soft); border-color:#fde68a; color:var(--warn); }
+    .muted { color:var(--muted); font-size:13px; }
+    .view { display:none; }
+    .view.active { display:block; }
+    .split { display:grid; grid-template-columns:340px 1fr; gap:18px; }
+    @media (max-width:860px) { body { flex-direction:column; } aside { width:100%; height:auto; position:static; } .split { grid-template-columns:1fr; } }
+    .list-item { padding:12px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; background:#fff; cursor:pointer; }
+    .list-item.selected { border-color:var(--accent); background:var(--accent-soft); }
+    input[type=text], input[type=password], input[type=date], textarea, select { width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:8px; font-size:13px; font-family:inherit; background:#fff; }
+    textarea { min-height:110px; resize:vertical; }
+    .toast { position:fixed; bottom:20px; right:20px; background:#18181b; color:#fff; padding:11px 16px; border-radius:10px; font-size:13px; display:none; z-index:99; max-width:380px; }
+    .banner { padding:12px 16px; border-radius:10px; background:var(--warn-soft); border:1px solid #fde68a; color:#92400e; font-size:13px; margin-bottom:18px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    pre.tx { white-space:pre-wrap; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; background:#f8f7f3; padding:12px; border-radius:8px; max-height:300px; overflow:auto; }
+    .provider-card { border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px; }
+    .provider-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+    .provider-inputs { display:grid; grid-template-columns:1fr 190px auto auto; gap:8px; margin-top:10px; }
+    @media (max-width:720px) { .provider-inputs { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <div class="logo">M</div>
+      <div>
+        <div style="font-weight:700;font-size:14px;">Meetings Cloud</div>
+        <div style="font-size:11px;color:var(--muted);">Multi-tenant SaaS</div>
+      </div>
+    </div>
+    <button class="nav-btn active" data-view="home">Home</button>
+    <button class="nav-btn" data-view="meetings">Meetings <span class="badge" id="navMeetings">0</span></button>
+    <button class="nav-btn" data-view="actions">Actions <span class="badge" id="navActions">0</span></button>
+    <button class="nav-btn" data-view="projects">Projects <span class="badge" id="navProjects">0</span></button>
+    <button class="nav-btn" data-view="ask">Ask AI &amp; Search</button>
+    <button class="nav-btn" data-view="settings">Connections &amp; AI</button>
+    <div class="spacer"></div>
+    <div class="user-box">
+      <div class="user-name" id="uName">Loading…</div>
+      <div class="user-email" id="uEmail"></div>
+      <button class="btn btn-sm" style="width:100%;justify-content:center;" onclick="logout()">Sign out</button>
+    </div>
+  </aside>
+
+  <main>
+    <div id="setupBanner" class="banner" style="display:none;">
+      <span id="setupBannerText">Connect Google Workspace or add a Claude/OpenAI key to unlock AI summaries and sync.</span>
+      <button class="btn btn-sm btn-primary" onclick="switchView('settings')">Open Connections &amp; AI</button>
+    </div>
+
+    <!-- HOME -->
+    <section id="view-home" class="view active">
+      <div class="topbar">
+        <h1>Home</h1>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn" onclick="seedDemo()">Load Demo Data</button>
+          <button class="btn btn-primary" onclick="syncGoogle()">Sync Google Workspace</button>
+        </div>
+      </div>
+      <div class="grid-4">
+        <div class="stat"><div class="stat-k">Meetings</div><div class="stat-v" id="stMeetings">0</div></div>
+        <div class="stat"><div class="stat-k">Open actions</div><div class="stat-v" id="stActions">0</div></div>
+        <div class="stat"><div class="stat-k">Projects</div><div class="stat-v" id="stProjects">0</div></div>
+        <div class="stat"><div class="stat-k">Upcoming calls</div><div class="stat-v" id="stUpcoming">0</div></div>
+      </div>
+      <div class="card">
+        <h2>Upcoming Calendar &amp; Prep Briefs</h2>
+        <div id="homeUpcoming" class="muted">No upcoming events synced yet.</div>
+      </div>
+      <div class="card">
+        <h2>Recent Meetings</h2>
+        <div id="homeMeetings" class="muted">No meetings yet. Sync Google Drive, upload a transcript, or load demo data.</div>
+      </div>
+    </section>
+
+    <!-- MEETINGS -->
+    <section id="view-meetings" class="view">
+      <div class="topbar">
+        <h1>Meetings</h1>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-primary" onclick="toggleAddNote()">+ Add Note / Upload Transcript</button>
+        </div>
+      </div>
+      <div id="addNoteCard" class="card" style="display:none;">
+        <h2>Add Meeting Notes or Upload Transcript</h2>
+        <div style="display:grid;grid-template-columns:1fr 160px;gap:10px;margin-bottom:10px;">
+          <input id="noteTitle" type="text" placeholder="Meeting title (e.g. Q1 Product Review)">
+          <input id="noteDate" type="date">
+        </div>
+        <textarea id="noteContent" placeholder="Paste meeting notes, Google Meet Notes by Gemini, or a .vtt/.srt transcript…"></textarea>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <input id="noteFile" type="file" accept=".md,.txt,.vtt,.srt">
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" onclick="toggleAddNote()">Cancel</button>
+            <button class="btn btn-primary" onclick="submitNote()">Save &amp; Analyze with AI</button>
+          </div>
+        </div>
+      </div>
+      <div class="split">
+        <div id="meetingsList"></div>
+        <div id="meetingDetail" class="card"><div class="muted">Select a meeting to inspect its summary, decisions, actions, Gmail/Drive context, and transcript.</div></div>
+      </div>
+    </section>
+
+    <!-- ACTIONS -->
+    <section id="view-actions" class="view">
+      <div class="topbar">
+        <h1>Actions</h1>
+      </div>
+      <div class="card">
+        <div style="display:grid;grid-template-columns:1fr 160px 140px auto;gap:8px;">
+          <input id="newActText" type="text" placeholder="Add a follow-up action…">
+          <input id="newActOwner" type="text" placeholder="Owner">
+          <input id="newActDue" type="date">
+          <button class="btn btn-primary" onclick="createAction()">Add</button>
+        </div>
+      </div>
+      <div class="card" id="actionsList"></div>
+    </section>
+
+    <!-- PROJECTS -->
+    <section id="view-projects" class="view">
+      <div class="topbar"><h1>Projects</h1></div>
+      <div class="card">
+        <div style="display:grid;grid-template-columns:220px 1fr auto;gap:8px;">
+          <input id="newProjName" type="text" placeholder="Project name">
+          <input id="newProjDesc" type="text" placeholder="Short description">
+          <button class="btn btn-primary" onclick="createProject()">Create</button>
+        </div>
+      </div>
+      <div id="projectsList"></div>
+    </section>
+
+    <!-- ASK AI & SEARCH -->
+    <section id="view-ask" class="view">
+      <div class="topbar"><h1>Ask AI &amp; Full-Text Search</h1></div>
+      <div class="card">
+        <h2>Ask anything across your meetings</h2>
+        <div style="display:flex;gap:8px;">
+          <input id="askInput" type="text" placeholder="e.g. What did we decide about Cloud Run and Neon DB?">
+          <button class="btn btn-primary" onclick="runAsk()">Ask AI</button>
+          <button class="btn" onclick="runSearch()">Search Only</button>
+        </div>
+        <div id="askResult" style="margin-top:14px;"></div>
+      </div>
+    </section>
+
+    <!-- CONNECTIONS & AI (SETTINGS / ONBOARDING) -->
+    <section id="view-settings" class="view">
+      <div class="topbar"><h1>Connections &amp; AI Keys</h1></div>
+
+      <div class="card">
+        <h2>
+          <span>Google Workspace (Elevated OAuth)</span>
+          <a href="/auth/google/login?next=/" class="btn btn-sm btn-primary">Connect / Re-authorize Google</a>
+        </h2>
+        <p class="muted" style="margin-top:0;">Grants read access to Gmail, Calendar, Drive (Meet "Notes by Gemini"), Docs, Sheets, Slides, Contacts, and Tasks. Tokens are Fernet-encrypted in Neon DB and auto-refreshed.</p>
+        <div id="googleScopes" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>AI Providers (BYOK + Claude Token + Platform Fallback)</span>
+          <label style="font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" id="usePlatformToggle" onchange="savePlatformToggle()"> Use Platform AI fallback when available
+          </label>
+        </h2>
+        <p class="muted" style="margin-top:0;">Bring your own <strong>Claude Token</strong> (run <code>claude setup-token</code> — works for Claude Pro, Max, and Team seats), or add an <strong>Anthropic</strong>, <strong>OpenAI</strong>, <strong>OpenRouter</strong>, or <strong>Gemini</strong> API key. Keys are encrypted at rest and never sent back to the browser.</p>
+        <div id="providersList"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let STATE = null;
+    let SELECTED_MEETING = null;
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    }
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(window._tt);
+      window._tt = setTimeout(() => { el.style.display = "none"; }, 4200);
+    }
+    async function api(url, opts = {}) {
+      const r = await fetch(url, opts);
+      const data = await r.json().catch(() => ({}));
+      if (r.status === 401) { location.href = "/login"; throw new Error("Unauthorized"); }
+      if (!r.ok) throw new Error(data.detail || "Request failed (" + r.status + ")");
+      return data;
+    }
+
+    function switchView(name) {
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+      const el = document.getElementById("view-" + name);
+      if (el) el.classList.add("active");
+    }
+    document.querySelectorAll(".nav-btn").forEach(b => b.addEventListener("click", () => switchView(b.dataset.view)));
+
+    async function refresh() {
+      STATE = await api("/api/dashboard");
+      document.getElementById("uName").textContent = STATE.user.name || STATE.user.email;
+      document.getElementById("uEmail").textContent = STATE.user.email;
+      document.getElementById("navMeetings").textContent = STATE.stats.meetings;
+      document.getElementById("navActions").textContent = STATE.stats.open_actions;
+      document.getElementById("navProjects").textContent = STATE.stats.projects;
+      document.getElementById("stMeetings").textContent = STATE.stats.meetings;
+      document.getElementById("stActions").textContent = STATE.stats.open_actions;
+      document.getElementById("stProjects").textContent = STATE.stats.projects;
+      document.getElementById("stUpcoming").textContent = STATE.stats.upcoming;
+
+      const banner = document.getElementById("setupBanner");
+      if (!STATE.ai_ready || !STATE.google.connected) {
+        const missing = [];
+        if (!STATE.google.connected) missing.push("Google Workspace");
+        if (!STATE.ai_ready) missing.push("an AI key / Claude token");
+        document.getElementById("setupBannerText").textContent = "Finish setup: connect " + missing.join(" and ") + ".";
+        banner.style.display = "flex";
+      } else {
+        banner.style.display = "none";
+      }
+
+      renderHome();
+      renderMeetingsList();
+      renderActions();
+      renderProjects();
+      renderSettings();
+    }
+
+    function renderHome() {
+      const up = document.getElementById("homeUpcoming");
+      if (!STATE.upcoming.length) {
+        up.innerHTML = '<div class="muted">No upcoming calendar events yet. Connect Google and click Sync, or Load Demo Data.</div>';
+      } else {
+        up.innerHTML = STATE.upcoming.slice(0, 6).map(ev => {
+          const brief = ev.prep_brief && ev.prep_brief.context ? `<div style="margin-top:8px;padding:10px;background:#f8f7f3;border-radius:8px;font-size:13px;"><strong>Prep brief:</strong> ${esc(ev.prep_brief.context)}</div>` : "";
+          return `<div class="row">
+            <div>
+              <div style="font-weight:600;">${esc(ev.title)}</div>
+              <div class="muted">${esc(String(ev.start_time || "").replace("T"," ").slice(0,16))} · ${(ev.attendees||[]).length} attendees</div>
+              ${brief}
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              ${ev.hangout_link ? `<a class="btn btn-sm" href="${esc(ev.hangout_link)}" target="_blank" rel="noopener">Join</a>` : ""}
+              <button class="btn btn-sm btn-primary" onclick="prepEvent('${esc(ev.id)}')">Prep Brief</button>
+            </div>
+          </div>`;
+        }).join("");
+      }
+
+      const hm = document.getElementById("homeMeetings");
+      if (!STATE.meetings.length) {
+        hm.innerHTML = '<div class="muted">No meetings yet.</div>';
+      } else {
+        hm.innerHTML = STATE.meetings.slice(0, 6).map(m => `
+          <div class="row" style="cursor:pointer;" onclick="openMeeting('${esc(m.id)}')">
+            <div>
+              <div style="font-weight:600;">${esc(m.title)}</div>
+              <div class="muted">${esc(m.meeting_date)} · <span class="pill">${esc(m.source)}</span></div>
+            </div>
+            <button class="btn btn-sm">Open</button>
+          </div>
+        `).join("");
+      }
+    }
+
+    function renderMeetingsList() {
+      const box = document.getElementById("meetingsList");
+      if (!STATE.meetings.length) {
+        box.innerHTML = '<div class="card muted">No meetings yet. Add notes, upload a transcript, or Sync Google.</div>';
+        return;
+      }
+      box.innerHTML = STATE.meetings.map(m => `
+        <div class="list-item ${SELECTED_MEETING === m.id ? "selected" : ""}" onclick="selectMeeting('${esc(m.id)}')">
+          <div style="font-weight:600;font-size:14px;">${esc(m.title)}</div>
+          <div class="muted" style="margin-top:4px;">${esc(m.meeting_date)} · ${esc(m.source)}</div>
+        </div>
+      `).join("");
+    }
+
+    async function openMeeting(id) {
+      switchView("meetings");
+      await selectMeeting(id);
+    }
+
+    async function selectMeeting(id) {
+      SELECTED_MEETING = id;
+      renderMeetingsList();
+      const d = await api("/api/meetings/" + encodeURIComponent(id));
+      const m = d.meeting;
+      const ctx = (d.digests && d.digests.email_context && d.digests.email_context.data) || null;
+      const decisions = (m.decisions || []).map(x => `<li>${esc(x)}</li>`).join("");
+      const acts = (d.actions || []).map(a => `
+        <div class="row">
+          <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;">
+            <input type="checkbox" ${a.done ? "checked" : ""} onchange="toggleAction('${esc(a.id)}', this.checked)">
+            <span style="${a.done ? "text-decoration:line-through;color:var(--muted);" : ""}">${esc(a.text)}</span>
+          </label>
+          <span class="pill">${esc(a.owner || "Unassigned")}</span>
+        </div>
+      `).join("");
+      const emailsHtml = ctx && ctx.emails && ctx.emails.length
+        ? ctx.emails.map(e => `<div class="row"><div><a href="${esc(e.url)}" target="_blank" rel="noopener" style="font-weight:600;color:var(--accent);">${esc(e.subject)}</a><div class="muted">${esc(e.from)} · ${esc(e.snippet)}</div></div></div>`).join("")
+        : '<div class="muted">No Gmail context pulled yet.</div>';
+
+      document.getElementById("meetingDetail").innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+          <div>
+            <h2 style="margin:0 0 4px;">${esc(m.title)}</h2>
+            <div class="muted">${esc(m.meeting_date)} · ${esc(m.source)} ${m.drive_url ? `· <a href="${esc(m.drive_url)}" target="_blank" rel="noopener">Open in Drive</a>` : ""}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm" onclick="pullContext('${esc(m.id)}')">Pull Gmail &amp; Drive</button>
+            <button class="btn btn-sm btn-primary" onclick="analyzeMeeting('${esc(m.id)}')">Analyze with AI</button>
+          </div>
+        </div>
+        <h3>Summary</h3>
+        <div style="white-space:pre-wrap;font-size:14px;line-height:1.55;margin-bottom:14px;">${esc(m.summary_md || "Not summarized yet — click Analyze with AI.")}</div>
+        ${decisions ? `<h3>Decisions</h3><ul style="margin-top:4px;padding-left:20px;font-size:14px;">${decisions}</ul>` : ""}
+        <h3>Action items</h3>
+        <div>${acts || '<div class="muted">No actions extracted yet.</div>'}</div>
+        <h3 style="margin-top:16px;">Related Gmail &amp; Drive</h3>
+        <div>${emailsHtml}</div>
+        ${m.transcript_text ? `<h3 style="margin-top:16px;">Transcript / Notes</h3><pre class="tx">${esc(m.transcript_text)}</pre>` : ""}
+      `;
+    }
+
+    function renderActions() {
+      const box = document.getElementById("actionsList");
+      if (!STATE.actions.length) {
+        box.innerHTML = '<div class="muted">No action items yet.</div>';
+        return;
+      }
+      box.innerHTML = STATE.actions.map(a => `
+        <div class="row">
+          <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;flex:1;">
+            <input type="checkbox" ${a.done ? "checked" : ""} onchange="toggleAction('${esc(a.id)}', this.checked)">
+            <div>
+              <div style="${a.done ? "text-decoration:line-through;color:var(--muted);" : "font-weight:500;"}">${esc(a.text)}</div>
+              <div class="muted">${esc(a.meeting_title || "Custom")} ${a.due_date ? "· Due " + esc(a.due_date) : ""}</div>
+            </div>
+          </label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <span class="pill">${esc(a.owner || "Unassigned")}</span>
+            <button class="btn btn-sm" onclick="pinAction('${esc(a.id)}', ${!a.pinned})">${a.pinned ? "Unpin" : "Pin"}</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderProjects() {
+      const box = document.getElementById("projectsList");
+      if (!STATE.projects.length) {
+        box.innerHTML = '<div class="card muted">No projects yet.</div>';
+        return;
+      }
+      box.innerHTML = STATE.projects.map(p => `
+        <div class="card">
+          <h2>
+            <span><span style="display:inline-block;width:10px;height:10px;border-radius:99px;background:${esc(p.color)};margin-right:8px;"></span>${esc(p.name)}</span>
+            <span class="pill">${p.meeting_count} meetings · ${p.open_actions} open actions</span>
+          </h2>
+          <div class="muted">${esc(p.description || "Auto-grouped workstream")}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderSettings() {
+      const scBox = document.getElementById("googleScopes");
+      const svcs = STATE.google.services || {};
+      scBox.innerHTML = Object.entries(svcs).map(([k, ok]) =>
+        `<span class="pill ${ok ? "ok" : ""}">${esc(k)}: ${ok ? "granted" : "not granted"}</span>`
+      ).join("");
+
+      const uSettings = (STATE.user && STATE.user.settings) || {};
+      document.getElementById("usePlatformToggle").checked = uSettings.use_platform_ai !== false;
+
+      const pBox = document.getElementById("providersList");
+      pBox.innerHTML = STATE.ai_providers.map(p => `
+        <div class="provider-card">
+          <div class="provider-head">
+            <div>
+              <strong>${esc(p.name)}</strong>
+              ${p.configured ? `<span class="pill ok" style="margin-left:6px;">${esc(p.source === "user" ? "Your key: " + p.masked : p.masked)}</span>` : '<span class="pill" style="margin-left:6px;">Not set</span>'}
+            </div>
+            <a class="muted" href="${esc(p.help_url)}" target="_blank" rel="noopener">Docs ↗</a>
+          </div>
+          <div class="muted">${esc(p.about)}</div>
+          <div class="provider-inputs">
+            <input id="sec-${esc(p.provider)}" type="password" placeholder="${esc(p.placeholder)}">
+            <input id="mod-${esc(p.provider)}" type="text" value="${esc(p.model)}" placeholder="Model">
+            <button class="btn btn-sm" onclick="testKey('${esc(p.provider)}')">Test</button>
+            <button class="btn btn-sm btn-primary" onclick="saveKey('${esc(p.provider)}')">Save</button>
+          </div>
+          ${p.user_configured ? `<div style="margin-top:8px;"><button class="btn btn-sm" onclick="removeKey('${esc(p.provider)}')">Remove saved key</button></div>` : ""}
+        </div>
+      `).join("");
+    }
+
+    function toggleAddNote() {
+      const el = document.getElementById("addNoteCard");
+      el.style.display = el.style.display === "none" ? "block" : "none";
+    }
+
+    async function submitNote() {
+      const fileInput = document.getElementById("noteFile");
+      const title = document.getElementById("noteTitle").value.trim();
+      const meeting_date = document.getElementById("noteDate").value;
+      try {
+        if (fileInput.files && fileInput.files[0]) {
+          const fd = new FormData();
+          fd.append("file", fileInput.files[0]);
+          fd.append("title", title);
+          fd.append("meeting_date", meeting_date);
+          fd.append("auto_analyze", "true");
+          const res = await api("/api/meetings/upload", {method:"POST", body:fd});
+          toast(res.analysis_error ? "Saved (AI skipped: " + res.analysis_error + ")" : "Transcript uploaded & analyzed!");
+        } else {
+          const content = document.getElementById("noteContent").value.trim();
+          if (!title || !content) return toast("Enter a title and notes/transcript.");
+          const res = await api("/api/meetings/note", {
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({title, meeting_date, content, auto_analyze:true})
+          });
+          toast(res.analysis_error ? "Saved (AI skipped: " + res.analysis_error + ")" : "Meeting saved & analyzed!");
+        }
+        toggleAddNote();
+        await refresh();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function analyzeMeeting(id) {
+      toast("Running AI analysis…");
+      try {
+        await api("/api/meetings/" + encodeURIComponent(id) + "/analyze", {method:"POST"});
+        toast("Meeting analyzed!");
+        await refresh();
+        await selectMeeting(id);
+      } catch (e) { toast(e.message); }
+    }
+
+    async function pullContext(id) {
+      toast("Searching Gmail & Drive…");
+      try {
+        const res = await api("/api/meetings/" + encodeURIComponent(id) + "/context", {method:"POST"});
+        toast("Pulled " + (res.context.emails||[]).length + " emails & " + (res.context.files||[]).length + " files.");
+        await selectMeeting(id);
+      } catch (e) { toast(e.message); }
+    }
+
+    async function syncGoogle() {
+      try {
+        const res = await api("/api/sync/google", {method:"POST"});
+        toast(res.message || "Google sync started!");
+        setTimeout(refresh, 3000);
+      } catch (e) { toast(e.message); }
+    }
+
+    async function prepEvent(id) {
+      toast("Generating Prep Brief…");
+      try {
+        await api("/api/calendar/" + encodeURIComponent(id) + "/prep", {method:"POST"});
+        toast("Prep brief ready!");
+        await refresh();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function seedDemo() {
+      try {
+        await api("/api/demo/seed", {method:"POST"});
+        toast("Demo meetings, actions & projects loaded!");
+        await refresh();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function createAction() {
+      const text = document.getElementById("newActText").value.trim();
+      if (!text) return;
+      await api("/api/actions", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({text, owner:document.getElementById("newActOwner").value.trim(), due_date:document.getElementById("newActDue").value})
+      });
+      document.getElementById("newActText").value = "";
+      toast("Action added");
+      await refresh();
+    }
+
+    async function toggleAction(id, done) {
+      await api("/api/actions/" + encodeURIComponent(id), {
+        method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify({done})
+      });
+      await refresh();
+    }
+
+    async function pinAction(id, pinned) {
+      await api("/api/actions/" + encodeURIComponent(id), {
+        method:"PATCH", headers:{"Content-Type":"application/json"}, body:JSON.stringify({pinned})
+      });
+      await refresh();
+    }
+
+    async function createProject() {
+      const name = document.getElementById("newProjName").value.trim();
+      if (!name) return;
+      await api("/api/projects", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name, description:document.getElementById("newProjDesc").value.trim()})
+      });
+      document.getElementById("newProjName").value = "";
+      document.getElementById("newProjDesc").value = "";
+      toast("Project created");
+      await refresh();
+    }
+
+    async function saveKey(provider) {
+      const secret = document.getElementById("sec-" + provider).value.trim();
+      const model = document.getElementById("mod-" + provider).value.trim();
+      if (!secret) return toast("Paste a token or API key first.");
+      try {
+        await api("/api/ai/credentials", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({provider, secret, model})
+        });
+        document.getElementById("sec-" + provider).value = "";
+        toast("Saved " + provider + " credential (encrypted in Neon DB).");
+        await refresh();
+      } catch (e) { toast(e.message); }
+    }
+
+    async function testKey(provider) {
+      const secret = document.getElementById("sec-" + provider).value.trim();
+      const model = document.getElementById("mod-" + provider).value.trim();
+      if (!secret) return toast("Paste a key into the input box to test it.");
+      toast("Testing " + provider + "…");
+      try {
+        const res = await api("/api/ai/credentials/test", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({provider, secret, model})
+        });
+        toast("Connected to " + res.provider + " (" + res.model + ")!");
+      } catch (e) { toast("Test failed: " + e.message); }
+    }
+
+    async function removeKey(provider) {
+      await api("/api/ai/credentials/" + encodeURIComponent(provider), {method:"DELETE"});
+      toast("Removed " + provider + " key.");
+      await refresh();
+    }
+
+    async function savePlatformToggle() {
+      const use_platform_ai = document.getElementById("usePlatformToggle").checked;
+      await api("/api/settings", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({use_platform_ai})
+      });
+      toast("Saved preference.");
+      await refresh();
+    }
+
+    async function runSearch() {
+      const q = document.getElementById("askInput").value.trim();
+      if (!q) return;
+      const res = await api("/api/search?q=" + encodeURIComponent(q));
+      const box = document.getElementById("askResult");
+      if (!res.results.length) { box.innerHTML = '<div class="muted">No matching meetings found.</div>'; return; }
+      box.innerHTML = res.results.map(r => `
+        <div class="row" style="cursor:pointer;" onclick="openMeeting('${esc(r.id)}')">
+          <div>
+            <div style="font-weight:600;">${esc(r.title)} <span class="muted">(${esc(r.meeting_date)})</span></div>
+            <div class="muted">${esc(r.summary_md || "")}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function runAsk() {
+      const question = document.getElementById("askInput").value.trim();
+      if (!question) return;
+      const box = document.getElementById("askResult");
+      box.innerHTML = '<div class="muted">Thinking…</div>';
+      try {
+        const res = await api("/api/ask", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({question})
+        });
+        const cites = (res.citations || []).map(c => `<button class="btn btn-sm" onclick="openMeeting('${esc(c.meeting_id)}')">${esc(c.title)} (${esc(c.date)})</button>`).join(" ");
+        box.innerHTML = `
+          <div style="white-space:pre-wrap;font-size:14px;line-height:1.6;">${esc(res.answer_md)}</div>
+          <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span class="pill ok">${esc(res.provider)} · ${esc(res.model)}</span>
+            ${cites}
+          </div>
+        `;
+      } catch (e) { box.innerHTML = '<div style="color:var(--err);">' + esc(e.message) + '</div>'; }
+    }
+
+    async function logout() {
+      await fetch("/auth/logout", {method:"POST"});
+      location.href = "/login";
+    }
+
+    refresh();
+  </script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sign in — Meetings Cloud</title>
+  <style>
+    :root { --bg:#fbfaf7; --card:#ffffff; --ink:#18181b; --muted:#6b7280; --line:#e7e5e0; --accent:#4f46e5; --accent-hover:#4338ca; --ok:#059669; --warn:#d97706; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .wrap { width:100%; max-width:460px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:32px; box-shadow:0 10px 30px rgba(0,0,0,.04); }
+    .brand { display:flex; align-items:center; gap:10px; margin-bottom:20px; }
+    .logo { width:36px; height:36px; border-radius:10px; background:var(--accent); color:#fff; display:grid; place-items:center; font-weight:700; font-size:18px; }
+    h1 { margin:0 0 8px; font-size:24px; letter-spacing:-0.02em; }
+    p.sub { margin:0 0 24px; color:var(--muted); font-size:14px; line-height:1.5; }
+    .btn { width:100%; display:flex; align-items:center; justify-content:center; gap:10px; padding:12px 16px; border-radius:10px; font-size:15px; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; text-decoration:none; transition:.15s; }
+    .btn:hover { background:#f5f5f4; }
+    .btn-primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+    .btn-primary:hover { background:var(--accent-hover); }
+    .btn[disabled], .btn.disabled { opacity:.55; pointer-events:none; }
+    .scopes { margin-top:22px; padding:14px 16px; background:#f8f7f3; border-radius:12px; border:1px solid var(--line); }
+    .scopes h3 { margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+    .scope-list { display:flex; flex-wrap:wrap; gap:6px; }
+    .pill { font-size:12px; padding:4px 9px; border-radius:999px; background:#fff; border:1px solid var(--line); color:var(--ink); }
+    .divider { margin:22px 0; display:flex; align-items:center; gap:12px; color:var(--muted); font-size:12px; }
+    .divider::before, .divider::after { content:""; flex:1; height:1px; background:var(--line); }
+    .field { margin-bottom:12px; }
+    .field label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin-bottom:4px; }
+    .field input { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:14px; }
+    .alert { margin-bottom:16px; padding:10px 12px; border-radius:8px; font-size:13px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; display:none; }
+    .foot { margin-top:16px; text-align:center; font-size:12px; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="brand">
+        <div class="logo">M</div>
+        <div>
+          <div style="font-weight:700;font-size:15px;">Meetings Cloud</div>
+          <div style="font-size:12px;color:var(--muted);">Cloud Run · Neon DB · BYOK AI</div>
+        </div>
+      </div>
+      <h1>Every meeting, remembered.</h1>
+      <p class="sub">Sign in with Google to sync your Calendar, Meet "Notes by Gemini" from Drive, and Gmail context — then connect your Claude token or API key.</p>
+
+      <div id="alert" class="alert"></div>
+
+      <a id="googleBtn" href="/auth/google/login" class="btn btn-primary">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M21.35 11.1H12v2.98h5.35c-.23 1.48-1.74 4.35-5.35 4.35-3.22 0-5.85-2.67-5.85-5.95s2.63-5.95 5.85-5.95c1.83 0 3.06.78 3.76 1.45l2.56-2.48C16.68 3.96 14.55 3 12 3 6.98 3 2.9 7.08 2.9 12.1s4.08 9.1 9.1 9.1c5.25 0 8.73-3.69 8.73-8.89 0-.6-.06-1.05-.15-1.21z"/></svg>
+        Continue with Google
+      </a>
+
+      <div class="scopes">
+        <h3>Google Workspace permissions requested</h3>
+        <div class="scope-list">
+          <span class="pill">Gmail (read)</span>
+          <span class="pill">Calendar (read)</span>
+          <span class="pill">Drive &amp; Meet Notes</span>
+          <span class="pill">Docs / Sheets / Slides</span>
+          <span class="pill">Contacts</span>
+          <span class="pill">Tasks</span>
+        </div>
+      </div>
+
+      <div id="devSection" style="display:none;">
+        <div class="divider">or local test account</div>
+        <form id="devForm">
+          <div class="field">
+            <label for="devEmail">Email</label>
+            <input id="devEmail" type="email" value="test@meetings.local" required>
+          </div>
+          <div class="field">
+            <label for="devName">Display name</label>
+            <input id="devName" type="text" value="Test User" required>
+          </div>
+          <button type="submit" class="btn">Sign in with Test Account</button>
+        </form>
+      </div>
+    </div>
+    <div class="foot">Tokens &amp; AI keys are encrypted at rest in Neon PostgreSQL (Fernet AES).</div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const err = params.get("error");
+    const alertEl = document.getElementById("alert");
+    function showAlert(msg) { alertEl.textContent = msg; alertEl.style.display = "block"; }
+    if (err) showAlert("Google sign-in returned: " + err);
+
+    fetch("/api/auth/config").then(r => r.json()).then(cfg => {
+      if (!cfg.google_configured) {
+        const btn = document.getElementById("googleBtn");
+        btn.classList.add("disabled");
+        btn.textContent = "Google OAuth not configured yet (set GOOGLE_CLIENT_ID)";
+      }
+      if (cfg.allow_dev_login) {
+        document.getElementById("devSection").style.display = "block";
+      }
+    }).catch(() => {});
+
+    document.getElementById("devForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("devEmail").value.trim();
+      const name = document.getElementById("devName").value.trim();
+      const r = await fetch("/auth/dev-login", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({email, name})
+      });
+      if (r.ok) { location.href = "/"; }
+      else { const d = await r.json().catch(() => ({})); showAlert(d.detail || "Login failed"); }
+    });
+  </script>
+</body>
+</html>
