@@ -1081,6 +1081,26 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     _gh_dmg_cache: dict[str, Any] = {"ok": False, "checked_at": 0.0}
     GH_DMG_URL = "https://github.com/thabti/meetings-saas/releases/latest/download/Meetings-Sync-macOS.dmg"
 
+    @app.get("/download/mac-install.sh")
+    def download_mac_install_script():
+        script = f"""#!/bin/sh
+set -eu
+DMG="/tmp/Meetings-Sync-macOS.dmg"
+MNT="/tmp/Meetings-Sync-mnt"
+echo "Downloading Meetings Sync for macOS..."
+curl -fL "{GH_DMG_URL}" -o "$DMG"
+mkdir -p "$MNT"
+hdiutil attach "$DMG" -mountpoint "$MNT" -nobrowse -quiet
+rm -rf "/Applications/Meetings Sync.app"
+cp -R "$MNT/Meetings Sync.app" "/Applications/Meetings Sync.app"
+hdiutil detach "$MNT" -quiet || true
+rm -f "$DMG"
+xattr -cr "/Applications/Meetings Sync.app" 2>/dev/null || true
+echo "✓ Installed /Applications/Meetings Sync.app — launching..."
+open "/Applications/Meetings Sync.app"
+"""
+        return PlainTextResponse(script, media_type="text/x-shellscript; charset=utf-8")
+
     @app.get("/download/mac-tray")
     def download_mac_tray(request: Request):
         import io

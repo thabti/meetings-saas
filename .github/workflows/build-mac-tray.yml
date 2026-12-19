@@ -28,10 +28,13 @@ jobs:
         run: |
           npm install
           if [ -z "$CSC_LINK" ]; then
-            npx electron-builder --mac dir --config.mac.identity=null
+            npx electron-builder --mac dir --arm64 --config.mac.identity=null
             APP_PATH=$(ls -d dist/mac*/"Meetings Sync.app" | head -n 1)
             codesign --force --deep --sign - "$APP_PATH"
-            hdiutil create -volname "Meetings Sync" -srcfolder "$APP_PATH" -ov -format UDZO dist/Meetings-Sync-macOS.dmg
+            mkdir -p dist/dmg-stage
+            cp -R "$APP_PATH" dist/dmg-stage/
+            ln -s /Applications dist/dmg-stage/Applications
+            hdiutil create -volname "Meetings Sync" -srcfolder dist/dmg-stage -ov -format UDZO dist/Meetings-Sync-macOS.dmg
           else
             npm run build:mac
             DMG=$(ls dist/*.dmg | head -n 1)
