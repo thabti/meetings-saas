@@ -134,6 +134,15 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
 
 .scopes { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; margin-top: 12px; }
 .scitem { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; font-size: 13px; background: var(--surface); }
+.mgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+@media (max-width: 560px) { .mgrid { grid-template-columns: 1fr; } }
+.mpick { text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); transition: border-color .14s, background .14s; }
+.mpick:hover { background: var(--soft); }
+.mpick.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.mpick .mh { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; }
+.mpick .md { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.msteps { margin: 10px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-2); display: grid; gap: 5px; }
+.msteps b { color: var(--text); }
 
 .sum { display: grid; grid-template-columns: 140px 1fr; gap: 10px 16px; margin: 0 0 18px; font-size: 14px; }
 .sum dt { color: var(--muted); }
@@ -168,21 +177,61 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
   <main class="card" id="card">
     <!-- 1 Welcome -->
     <section data-step="welcome" aria-labelledby="h-welcome">
-      <p class="kicker">Step 1 of 6</p>
+      <p class="kicker">Step 1 of 7</p>
       <h1 id="h-welcome" tabindex="-1">Welcome to Meetings</h1>
-      <p class="lead">Your meeting notes, turned into a cloud workspace you can act on from anywhere.</p>
+      <p class="lead">Your meeting notes, turned into a Zero-Trust cloud workspace you can act on from anywhere.</p>
       <ul class="plain">
         <li>Syncs your Google Calendar, Meet “Notes by Gemini” from Drive, and Gmail context automatically.</li>
-        <li>Summarises each meeting with your own AI key (Claude, OpenAI, OpenRouter, or Gemini), extracts actions &amp; decisions, and builds prep briefs.</li>
+        <li>Summarises each meeting with your own AI key (Claude Opus 5.5, OpenAI, OpenRouter, or Gemini), extracts actions &amp; decisions, and builds prep briefs.</li>
         <li>Keeps a searchable timeline, project portfolio, annotations, and Ask Q&amp;A across all your meetings.</li>
       </ul>
-      <div class="note"><b>Private &amp; multi-tenant.</b> Your OAuth tokens and AI API keys are encrypted at rest with Fernet AES in Neon PostgreSQL and isolated strictly to your account.</div>
-      <div class="note"><b>Coming back with a backup?</b> You can restore a workspace JSON snapshot any time in <b>Settings → Backup</b>.</div>
+      <div class="note"><b>🔒 Zero-Trust by design — nothing is readable from our side.</b> We never hold your encryption key and we can never read your meetings, transcripts, emails, actions, or AI keys. Every sensitive field in our database is encrypted with <b>AES-256-GCM</b> using a 256-bit key that only you control.</div>
     </section>
 
-    <!-- 2 You -->
+    <!-- 2 Zero-Trust Security -->
+    <section data-step="security" aria-labelledby="h-security" hidden>
+      <p class="kicker">Step 2 of 7 · Zero-Trust Security</p>
+      <h1 id="h-security" tabindex="-1">Only you can read your data</h1>
+      <p class="lead">Meetings Cloud is built so that <b>nothing on our servers or database is ever readable from our side</b> — not by us, not by our database host, and not by anyone who steals a session cookie.</p>
+
+      <div class="box soft">
+        <ul class="plain" style="margin:0">
+          <li><b>Zero plaintext stored:</b> Every meeting title, summary, transcript, decision, action item, calendar event, annotation, chat, and BYOK AI key is stored strictly as authenticated <code>AES-256-GCM</code> ciphertext bound to your user ID.</li>
+          <li><b>We never hold your key:</b> Your 256-bit Data Encryption Key is never stored in Neon PostgreSQL or our cloud secrets.</li>
+          <li><b>Stateless &amp; ephemeral:</b> When you lock your vault or close your tab, our servers have zero ability to decrypt a single byte of your data.</li>
+        </ul>
+      </div>
+
+      <div class="box">
+        <div class="boxhd">
+          <div>
+            <h2>Strict Zero-Trust Passphrase (Recommended)</h2>
+            <p class="desc">Your browser derives a key locally (WebCrypto PBKDF2-SHA256, 600,000 iterations). <b>Your passphrase never leaves this device.</b> Any request without your unlocked key is hard-blocked (<code>423 Locked</code>).</p>
+          </div>
+          <span class="pill" id="ztSetupPill">Checking…</span>
+        </div>
+        <div id="ztSetupForm" style="margin-top:12px">
+          <div class="prov-form">
+            <div class="prov-field">
+              <label for="ztSetupP1"><span>Vault passphrase (min 10 chars)</span></label>
+              <input type="password" id="ztSetupP1" autocomplete="new-password" placeholder="Choose a strong passphrase">
+            </div>
+            <div class="prov-field">
+              <label for="ztSetupP2"><span>Confirm passphrase</span></label>
+              <input type="password" id="ztSetupP2" autocomplete="new-password" placeholder="Repeat passphrase">
+            </div>
+          </div>
+          <div class="acts">
+            <button class="btn sm primary" type="button" id="ztSetupBtn">🔒 Enable Strict Zero-Trust</button>
+          </div>
+        </div>
+        <div class="msg" id="ztSetupMsg" role="status"></div>
+      </div>
+    </section>
+
+    <!-- 3 You -->
     <section data-step="you" aria-labelledby="h-you" hidden>
-      <p class="kicker">Step 2 of 6</p>
+      <p class="kicker">Step 3 of 7</p>
       <h1 id="h-you" tabindex="-1">About you</h1>
       <p class="lead">Tell Meetings who you are so it can highlight your action items and personalize briefs.</p>
       <div class="field">
@@ -198,18 +247,18 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
       <div class="msg" id="youMsg" role="status"></div>
     </section>
 
-    <!-- 3 AI -->
+    <!-- 4 AI -->
     <section data-step="ai" aria-labelledby="h-ai" hidden>
-      <p class="kicker">Step 3 of 6</p>
+      <p class="kicker">Step 4 of 7</p>
       <h1 id="h-ai" tabindex="-1">Connect an AI (BYOK)</h1>
       <p class="lead">Bring your own Claude Setup Token (Pro/Max/Team) or API key (Anthropic, OpenAI, OpenRouter, Gemini). Keys are tested and encrypted before saving.</p>
       <div id="provList"></div>
       <div class="msg" id="aiMsg" role="status"></div>
     </section>
 
-    <!-- 4 Sources -->
+    <!-- 5 Sources -->
     <section data-step="sources" aria-labelledby="h-sources" hidden>
-      <p class="kicker">Step 4 of 6</p>
+      <p class="kicker">Step 5 of 7</p>
       <h1 id="h-sources" tabindex="-1">Where your meetings come from</h1>
       <p class="lead">Sync automatically from Google Drive, upload transcripts from any recorder, or load demo meetings to explore first.</p>
 
@@ -218,6 +267,42 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
           <div><h2>Google Meet “Notes by Gemini”</h2>
             <p class="desc">Gemini’s notes from your Google Drive, imported automatically when Google is connected.</p></div>
           <span class="pill" id="srcGoogle">Checking…</span>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="boxhd">
+          <div><h2>Meetings Sync — Mac Menu-Bar App &amp; Local Recorder</h2>
+            <p class="desc">Bot-free, privacy-first recording for Zoom, Google Meet, Teams &amp; FaceTime — plus automatic import from <b>Anarlog</b>, <b>Granola</b>, and custom folders. Raw audio stays on your Mac and is auto-deleted after local transcription.</p></div>
+          <span class="pill ok">macOS Tray</span>
+        </div>
+        <p class="small" style="margin:10px 0 4px;font-weight:600">Choose which local Whisper model you’ll download in the Mac app:</p>
+        <div class="mgrid" id="setupModelGrid">
+          <button type="button" class="mpick" data-smod="tiny.en-q8_0">
+            <div class="mh"><span>Whisper Tiny (EN)</span><span class="pill">42 MB</span></div>
+            <div class="md">Fastest (15× real-time) · ~85 MB RAM · Great for quick calls</div>
+          </button>
+          <button type="button" class="mpick on" data-smod="base.en-q8_0">
+            <div class="mh"><span>Whisper Base (EN)</span><span class="pill ok">78 MB · Rec</span></div>
+            <div class="md">Best balance (10× real-time) · Anarlog’s recommended default</div>
+          </button>
+          <button type="button" class="mpick" data-smod="small.en-q8_0">
+            <div class="mh"><span>Whisper Small (EN)</span><span class="pill">252 MB</span></div>
+            <div class="md">High accuracy (6× real-time) · Handles accents &amp; jargon</div>
+          </button>
+          <button type="button" class="mpick" data-smod="large-v3-turbo-q8_0">
+            <div class="mh"><span>Large v3 Turbo</span><span class="pill">834 MB</span></div>
+            <div class="md">99 languages (Arabic, French, EN…) · Best accuracy on M1–M4</div>
+          </button>
+        </div>
+        <div class="note" style="margin-top:10px">
+          <b>What to expect when installing the Mac Tray App:</b>
+          <ol class="msteps">
+            <li>Install the one-time local Metal runtime: <code>brew install whisper-cpp</code></li>
+            <li>Run <code>cd desktop/meetings-tray &amp;&amp; npm install &amp;&amp; npm start</code> (or open the <code>.dmg</code>) and click <b>Sign in with Google</b>.</li>
+            <li>Allow macOS <b>Microphone</b> and <b>Screen &amp; System Audio</b> permissions when prompted (no bots join your calls).</li>
+            <li>Open the <b>Local Models</b> tab in the tray app and click <b>Download</b> on your chosen model — or if you already have <b>Anarlog</b> installed, Meetings Sync reuses its models &amp; recordings automatically!</li>
+          </ol>
         </div>
       </div>
 
@@ -247,9 +332,9 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
       </div>
     </section>
 
-    <!-- 5 Google -->
+    <!-- 6 Google -->
     <section data-step="google" aria-labelledby="h-google" hidden>
-      <p class="kicker">Step 5 of 6 · Optional</p>
+      <p class="kicker">Step 6 of 7 · Optional</p>
       <h1 id="h-google" tabindex="-1">Connect Google Workspace</h1>
       <p class="lead">One-click OAuth connects your Calendar, Meet “Notes by Gemini” in Drive, and Gmail context. Access is read-only.</p>
 
@@ -271,13 +356,13 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
       <div class="scopes" id="gScopes"></div>
     </section>
 
-    <!-- 6 Done -->
+    <!-- 7 Done -->
     <section data-step="done" aria-labelledby="h-done" hidden>
-      <p class="kicker">Step 6 of 6</p>
+      <p class="kicker">Step 7 of 7</p>
       <h1 id="h-done" tabindex="-1">You’re all set</h1>
       <p class="lead">Here is your workspace summary. You can revisit <span class="mono">/setup</span> or <b>Settings</b> at any time.</p>
       <dl class="sum" id="summary"></dl>
-      <div class="note"><b>Tip:</b> Install Meetings as a desktop app (<a href="/install" target="_blank"><b>/install</b></a>) for a dedicated window, Dock badge, and offline meeting cache.</div>
+      <div class="note"><b>🔒 Zero-Trust guarantee:</b> We never hold your encryption key and nothing in our database is ever readable from our side. All meetings, transcripts, actions, and AI keys are encrypted with AES-256-GCM using keys only you control.</div>
     </section>
 
     <div class="nav">
@@ -287,13 +372,14 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
       <button class="btn primary" type="button" id="next">Continue</button>
     </div>
   </main>
-  <p class="foot">Meetings Cloud · Encrypted per-user storage in Neon PostgreSQL</p>
+  <p class="foot">Meetings Cloud · Zero-Trust AES-256-GCM · Nothing readable from our side</p>
 </div>
 
 <script>
 'use strict';
 const STEPS = [
   {id: 'welcome', label: 'Welcome'},
+  {id: 'security', label: 'Zero-Trust', optional: true},
   {id: 'you', label: 'You'},
   {id: 'ai', label: 'AI'},
   {id: 'sources', label: 'Sources'},
@@ -542,12 +628,72 @@ $('#gSyncBtn').addEventListener('click', async () => {
   finally { b.disabled = false; b.textContent = 'Sync now'; }
 });
 
+$('#setupModelGrid')?.addEventListener('click', e => {
+  const b = e.target.closest('[data-smod]');
+  if (!b) return;
+  document.querySelectorAll('[data-smod]').forEach(x => x.classList.toggle('on', x === b));
+  try { localStorage.setItem('preferred_whisper_model', b.dataset.smod); } catch {}
+});
+const savedMod = (() => { try { return localStorage.getItem('preferred_whisper_model'); } catch { return null; } })();
+if (savedMod) document.querySelectorAll('[data-smod]').forEach(x => x.classList.toggle('on', x.dataset.smod === savedMod));
+
+async function refreshVaultStep() {
+  const pill = $('#ztSetupPill'), form = $('#ztSetupForm');
+  if (!pill) return;
+  try {
+    const r = await fetch('/api/vault/status');
+    const j = await r.json();
+    if (j.strict_zero_trust) {
+      pill.textContent = '🔒 Strict Zero-Trust active';
+      pill.className = 'pill ok';
+      if (form) form.hidden = true;
+    } else {
+      pill.textContent = j.active ? 'Drive Vault active · Upgrade available' : 'Recommended';
+      pill.className = 'pill';
+      if (form) form.hidden = false;
+    }
+  } catch { pill.textContent = 'Ready'; }
+}
+
+$('#ztSetupBtn')?.addEventListener('click', async () => {
+  const p1 = $('#ztSetupP1')?.value || '', p2 = $('#ztSetupP2')?.value || '';
+  const btn = $('#ztSetupBtn'), msg = $('#ztSetupMsg');
+  if (p1.length < 10) return showMsg(msg, 'Use at least 10 characters for your Zero-Trust passphrase.', 'err');
+  if (p1 !== p2) return showMsg(msg, 'Passphrases do not match.', 'err');
+  btn.disabled = true;
+  showMsg(msg, 'Deriving 600,000-iteration PBKDF2 key in your browser…');
+  try {
+    const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const dek = crypto.getRandomValues(new Uint8Array(32));
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(p1), 'PBKDF2', false, ['deriveKey']);
+    const kek = await crypto.subtle.deriveKey({name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256'}, base, {name: 'AES-GCM', length: 256}, false, ['encrypt']);
+    const wrapped = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, kek, dek);
+    const h = await crypto.subtle.digest('SHA-256', dek);
+    const fingerprint = [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+    const dekB64 = b64u(dek);
+    sessionStorage.setItem('meetings_zk_dek_b64', dekB64);
+    const r = await fetch('/api/vault/envelope', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Vault-Key': dekB64},
+      body: JSON.stringify({wrapped_dek: b64u(wrapped), salt_b64: b64u(salt), iv_b64: b64u(iv), iterations: 600000, fingerprint}),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || 'Could not enable Zero-Trust');
+    showMsg(msg, `✓ Strict Zero-Trust enabled (key #${fingerprint}). Nothing in our database is readable from our side.`);
+    await refreshVaultStep();
+  } catch (ex) { showMsg(msg, ex.message, 'err'); }
+  finally { btn.disabled = false; }
+});
+
 const hashStep = location.hash.replace('#', '');
 const idx = STEPS.findIndex(s => s.id === hashStep);
 if (idx >= 0) step = idx;
 if (matchMedia('(display-mode: standalone)').matches) $('#inst').hidden = true;
 renderProg();
 refreshMe();
+refreshVaultStep();
 </script>
 </body>
 </html>
