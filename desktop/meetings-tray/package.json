@@ -14,7 +14,12 @@
   "build": {
     "appId": "com.meetings.tray",
     "productName": "Meetings Sync",
+    "files": [
+      "**/*",
+      "!build/**"
+    ],
     "mac": {
+      "icon": "build/icon.icns",
       "category": "public.app-category.productivity",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,

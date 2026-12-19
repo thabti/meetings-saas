@@ -400,16 +400,16 @@ function startGoogleLogin(rawServerUrl) {
 
 // ---------- macOS Menu-Bar Tray & Window ----------
 
-function makeTrayIcon() {
-  // Crisp 18x18 monochrome template SVG icon for macOS menu bar
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>`;
-  const img = nativeImage.createFromDataURL('data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'));
-  img.setTemplateImage(true);
+function makeTrayIcon(recording = false) {
+  const file = path.join(__dirname, 'assets', recording ? 'trayRec.png' : 'trayTemplate.png');
+  const img = nativeImage.createFromPath(file);
+  if (!recording) img.setTemplateImage(true);
   return img;
 }
 
 function updateTray(badge = '') {
   if (!tray) return;
+  tray.setImage(makeTrayIcon(Boolean(recState && recState.active)));
   tray.setTitle(badge ? ` ${badge}` : '');
   const cfg = getConfig();
   const st = getSyncState();
