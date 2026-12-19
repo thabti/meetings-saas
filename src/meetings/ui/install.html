@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Meetings</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/256.png">
+<meta name="theme-color" content="#fbfaf7">
+<link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link href="/fonts/fonts.css" rel="stylesheet">
+<style>
+:root { --bg: #fbfaf7; --surface: #fff; --soft: #f5f3ee; --line: #e9e5dc; --text: #1b1915; --text-2: #4a463e; --muted: #8a8478; --accent: #e8573f; --ok: #2f8a57; }
+@media (prefers-color-scheme: dark) { :root { --bg: #161512; --surface: #1f1d19; --soft: #27241f; --line: #34302a; --text: #f3f0e8; --text-2: #cfcabf; --muted: #9a9387; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 15px/1.55 Geist, -apple-system, BlinkMacSystemFont, sans-serif; padding: 24px 16px; }
+.card { width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 36px 32px 28px; text-align: center; box-shadow: 0 24px 60px -30px rgba(40, 30, 10, .25); }
+.icon { width: 112px; height: 112px; display: block; margin: 0 auto 14px; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .18)); }
+h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.01em; }
+.sub { color: var(--muted); margin: 0 0 22px; }
+.feat { text-align: left; margin: 0 0 24px; padding: 0; list-style: none; display: grid; gap: 8px; color: var(--text-2); font-size: 14px; }
+.feat li { display: flex; gap: 10px; } .feat li::before { content: '✓'; color: var(--ok); font-weight: 700; }
+button.go, a.go { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 12px 18px; border-radius: 11px; border: 0; background: var(--text); color: var(--bg); font: inherit; font-weight: 600; font-size: 15.5px; cursor: pointer; text-decoration: none; }
+button.go:hover, a.go:hover { opacity: .9; } button.go:disabled { opacity: .45; cursor: default; }
+.note { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+.steps { text-align: left; margin: 18px 0 0; padding: 14px 16px 14px 34px; background: var(--soft); border-radius: 11px; font-size: 13.5px; color: var(--text-2); }
+.steps li { margin: 4px 0; } .steps b { color: var(--text); }
+.done { color: var(--ok); font-weight: 600; margin: 0 0 12px; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+html.os-mac .win, html:not(.os-mac) .mac { display: none; }
+</style>
+</head>
+<body>
+<main class="card">
+  <img class="icon" src="/icons/256.png" alt="">
+  <h1>Meetings</h1>
+  <p class="sub">Your meeting notes, actions and projects as a desktop app.</p>
+  <ul class="feat">
+    <li><span class="mac">Its own window, Dock icon and ⌘Tab entry, without browser tabs</span><span class="win">Its own window and taskbar icon, without browser tabs</span></li>
+    <li>A badge on the app icon with your open actions</li>
+    <li><span class="mac">Opens from Launchpad and Spotlight</span><span class="win">Opens from the Start menu or your app launcher</span></li>
+    <li>Works offline: it opens instantly even without internet</li>
+  </ul>
+
+  <!-- Chrome / Edge: real install button -->
+  <div id="v-install" hidden>
+    <button class="go" id="install">Install Meetings</button>
+    <p class="note">Chrome or Edge asks you to confirm, then opens the app in its own window.</p>
+  </div>
+
+  <!-- wrong address: installing needs meeting.localhost (secure) -->
+  <div id="v-host" hidden>
+    <a class="go" id="hostlink" href="#">Continue on meeting.localhost</a>
+    <p class="note">Chrome can only install the app from <b>meeting.localhost</b>; it opens the same dashboard.</p>
+  </div>
+
+  <!-- already running as the installed app -->
+  <div id="v-app" hidden>
+    <p class="done">✓ You are in the installed app.</p>
+    <a class="go" href="/">Open the dashboard</a>
+    <ol class="steps"><li class="mac">Right-click the Dock icon → <b>Options → Keep in Dock</b>.</li><li class="win">Right-click the taskbar icon → <b>Pin to taskbar</b>.</li>
+      <li class="mac">The Dock badge is on: allow notifications when macOS asks after your first click (Settings in the sidebar to change it).</li></ol>
+  </div>
+
+  <!-- installed from this page just now, or already installed and opened in a tab -->
+  <div id="v-installed" hidden>
+    <p class="done">✓ Meetings is installed.</p>
+    <a class="go" href="/">Open the dashboard</a>
+    <ol class="steps"><li class="mac">Right-click the Dock icon → <b>Options → Keep in Dock</b>.</li><li class="win">Right-click the taskbar icon → <b>Pin to taskbar</b>.</li>
+      <li class="mac">The Dock badge is on: allow notifications when macOS asks after your first click in the app.</li></ol>
+  </div>
+
+  <!-- Firefox: no app install -->
+  <div id="v-firefox" hidden>
+    <p class="note" style="margin-top:0">Firefox can't install web apps. Open this page in <b>Chrome</b> or <b>Edge</b>
+      to install Meetings, or keep it in Firefox as a pinned tab (right-click the tab → <b>Pin Tab</b>).</p>
+    <a class="go" href="/">Open the dashboard</a>
+  </div>
+
+  <!-- Safari -->
+  <div id="v-safari" hidden>
+    <ol class="steps"><li>In the menu bar, choose <b>File → Add to Dock…</b></li><li>Click <b>Add</b>.</li></ol>
+    <p class="note">Safari doesn't show the Dock badge; Chrome does.</p>
+  </div>
+
+  <!-- Chrome without a prompt (e.g. already installed, or the button isn't offered) -->
+  <div id="v-manual" hidden>
+    <ol class="steps"><li>Click the install icon at the right end of the address bar,<br>or <b>⋮ → Cast, save and share → Install page as app…</b></li>
+      <li>Click <b>Install</b>.</li></ol>
+    <p class="note">If Chrome offers <b>Open in app</b> instead, Meetings is already installed.</p>
+  </div>
+</main>
+<script>
+if (/Mac/.test(navigator.platform || navigator.userAgent)) document.documentElement.classList.add('os-mac');
+const $ = s => document.querySelector(s);
+const show = id => document.querySelectorAll('main > div').forEach(d => d.hidden = d.id !== id);
+const port = location.port ? ':' + location.port : '';
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const ua = navigator.userAgent, isSafari = /Safari/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua);
+let promptEv = null;
+
+if (standalone) show('v-app');
+else if (/Firefox\//.test(ua)) show('v-firefox');
+else if (isSafari) show('v-safari');
+else if (!window.isSecureContext || location.hostname !== 'meeting.localhost') {
+  $('#hostlink').href = `http://meeting.localhost${port}/install`;
+  show('v-host');
+} else {
+  show('v-manual');  // until Chrome says the app can be installed
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptEv = e; show('v-install'); });
+  // Already installed? (Chrome reports installed apps of this origin)
+  navigator.getInstalledRelatedApps?.().then(a => { if (a?.length && !promptEv) show('v-installed'); }).catch(() => {});
+}
+$('#install').addEventListener('click', async () => {
+  if (!promptEv) return show('v-manual');
+  $('#install').disabled = true;
+  promptEv.prompt();
+  const {outcome} = await promptEv.userChoice;
+  promptEv = null;
+  if (outcome === 'accepted') show('v-installed'); else { $('#install').disabled = false; show('v-manual'); }
+});
+addEventListener('appinstalled', () => show('v-installed'));
+</script>
+</body>
+</html>

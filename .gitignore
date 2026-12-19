@@ -1,0 +1,35 @@
+# personal settings + runtime state (never commit)
+config.json
+# bring-your-own API keys (src/meetings/core/keys.py)
+keys.jsonl
+exported.tsv
+*.lock
+.gemini-sync.lock
+__pycache__/
+# build outputs
+notifier/
+schemas/
+src/meetings/ui/brand/Meetings.iconset/
+src/meetings/ui/brand/icon-1024.html
+src/meetings/ui/brand/notifier.applescript
+.DS_Store
+
+# container secrets
+.env
+
+# Google OAuth client secrets / credentials (never commit)
+service-account/
+client_secret*.json
+
+# setup page backups of config.json
+config.json.bak-*
+# local test/output folders
+*.log
+# leftovers from editing tools
+*.new
+*.addition
+*.tmp
+.ruff_cache/
+launchd/
+# deploy settings with secrets
+deploy/.env

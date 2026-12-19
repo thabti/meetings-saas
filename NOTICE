@@ -1,0 +1,14 @@
+Required Notice: Copyright (c) 2026 thabti (https://github.com/thabti/meetings)
+
+Meetings is licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE.md).
+Free for personal and other noncommercial use. Any use by or for a business or other organisation
+(beyond the noncommercial organisations named in LICENSE.md) needs a commercial license: see COMMERCIAL.md.
+
+Third-party material:
+- Geist font (ui/fonts/*.woff2), SIL Open Font License 1.1, see ui/fonts/OFL.txt.
+- Claude, Codex and Gemini logos (ui/logos, embedded in ui/setup.html), from LobeHub Icons, MIT License, see
+  ui/logos/LICENSE-lobehub.txt. The marks are trademarks of Anthropic, OpenAI and Google, shown only to identify
+  the tools Meetings works with; Meetings is not affiliated with or endorsed by them.
+- Zoom, Google Meet, Microsoft Teams and Slack logos (embedded in ui/app.html) from the gilbarbara/logos collection,
+  CC0 1.0; Webex and Jitsi logos from Simple Icons, CC0 1.0. Trademarks of their owners, shown only to identify the
+  meeting service.

@@ -1,0 +1,15 @@
+# personal / machine-specific: never in the image
+.env
+.env.*
+config.json
+exported.tsv
+*.lock
+.git
+__pycache__/
+notifier/
+schemas/
+src/meetings/ui/brand/Meetings.iconset/
+src/meetings/ui/brand/*.icns
+launchd/
+deploy/
+.DS_Store
