@@ -692,6 +692,19 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     def list_ai_providers(user: dict[str, Any] = Depends(require_user), ai: AIEngine = Depends(get_ai)):
         return {"providers": ai.provider_status(user)}
 
+    @app.post("/api/ai/models")
+    async def post_ai_models(
+        request: Request,
+        user: dict[str, Any] = Depends(require_user),
+        ai: AIEngine = Depends(get_ai),
+    ):
+        """Models the user's key can use, live from the provider (the key typed in the form, or the saved one)."""
+        body = await request.json()
+        provider = str(body.get("provider") or "")
+        if provider not in PROVIDERS:
+            raise HTTPException(status_code=400, detail="Unknown provider")
+        return {"ok": True, "provider": provider, **await asyncio.to_thread(ai.models_for, user, provider, str(body.get("secret") or ""))}
+
     @app.post("/api/ai/credentials")
     def save_ai_credential(
         body: SaveAICredentialBody,

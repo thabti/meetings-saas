@@ -244,6 +244,23 @@ class AIEngine:
                     candidates.append((pid, plat, model, "platform"))
         return candidates
 
+    def models_for(self, user: dict[str, Any], provider: str, secret: str = "") -> dict[str, Any]:
+        """Models this user's key can use, live from the provider: the key typed in the form, else their saved key,
+        else the platform key. {"models", "source": "live"|"fallback", "error"}."""
+        if provider not in PROVIDERS:
+            raise AIError(f"Unknown provider: {provider}")
+        sec = secret.strip()
+        if not sec:
+            row = next((r for r in self.db.list_ai_credentials(user["id"]) if r["provider"] == provider), None)
+            sec = (self._decrypt_cred(user["id"], provider, row["secret_enc"]) if row else None) or self.settings.platform_key(provider)
+        fallback = list(PROVIDERS[provider].get("models") or [])
+        if not sec:
+            return {"models": fallback, "source": "fallback", "error": "Add a key to see the models it can use."}
+        try:
+            return {"models": list_provider_models(provider, sec), "source": "live", "error": ""}
+        except Exception as exc:
+            return {"models": fallback, "source": "fallback", "error": str(exc)[:200]}
+
     def run_json_with_secret(
         self,
         provider: str,
@@ -628,3 +645,84 @@ class AIEngine:
             f"OPEN ACTIONS:\n{json.dumps(open_actions[:20], default=str)[:4000]}"
         )
         return self.run_json(user, prompt, schema, job_type="ask_chat")
+
+
+# ---------- live model lists (what the user's own key can use) ----------
+
+_MODEL_CACHE: dict[tuple[str, str], tuple[float, list[str]]] = {}
+MODEL_CACHE_SECONDS = 900
+# chat models only: no embeddings, speech, image, moderation or search-only models; no dated snapshots
+_OPENAI_SKIP = re.compile(r"audio|realtime|tts|transcribe|whisper|embedding|image|dall-e|moderation|search|instruct|"
+                          r"davinci|babbage|computer-use|-\d{4}-\d{2}-\d{2}$|-\d{4}$", re.I)
+_GEMINI_SKIP = re.compile(r"embedding|aqa|imagen|veo|tts|image|audio|live|learnlm|gemma", re.I)
+
+
+def _get_json(url: str, headers: dict[str, str] | None = None, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    r = httpx.get(url, headers=headers or {}, params=params, timeout=20)
+    if r.status_code in (401, 403):
+        raise AIError("The key was refused: check it is correct and active.")
+    if r.status_code >= 400:
+        raise AIError(f"Model list failed ({r.status_code}): {r.text[:160]}")
+    return r.json()
+
+
+def _fetch_models(provider: str, secret: str) -> list[str]:
+    if provider == "openai":
+        data = _get_json("https://api.openai.com/v1/models", {"Authorization": f"Bearer {secret}"}).get("data") or []
+        rows = [m for m in data if re.match(r"^(gpt-|o\d|chatgpt-)", str(m.get("id"))) and not _OPENAI_SKIP.search(str(m.get("id")))]
+        return [m["id"] for m in sorted(rows, key=lambda m: m.get("created") or 0, reverse=True)]
+    if provider in ("anthropic", "claude_token"):
+        if provider == "claude_token" and not secret.startswith("sk-ant-api"):
+            headers = {"Authorization": f"Bearer {secret}", "anthropic-beta": "oauth-2025-04-20"}
+        else:
+            headers = {"x-api-key": secret}
+        headers["anthropic-version"] = "2023-06-01"
+        ids: list[str] = []
+        params: dict[str, Any] = {"limit": 100}
+        for _ in range(5):
+            d = _get_json("https://api.anthropic.com/v1/models", headers, params)
+            ids += [m["id"] for m in d.get("data") or [] if m.get("id")]
+            if not d.get("has_more"):
+                break
+            params["after_id"] = d.get("last_id")
+        if provider == "claude_token":
+            ids += ["opus", "sonnet", "haiku"]   # Claude Code aliases: always the newest of each
+        return ids
+    if provider == "gemini":
+        ids, token = [], ""
+        for _ in range(5):
+            d = _get_json("https://generativelanguage.googleapis.com/v1beta/models", {"x-goog-api-key": secret},
+                          {"pageSize": 200, **({"pageToken": token} if token else {})})
+            for m in d.get("models") or []:
+                name = str(m.get("name") or "").removeprefix("models/")
+                if "generateContent" in (m.get("supportedGenerationMethods") or []) and name and not _GEMINI_SKIP.search(name):
+                    ids.append(name)
+            token = d.get("nextPageToken") or ""
+            if not token:
+                break
+        def order(n: str) -> tuple[float, bool, str]:
+            v = re.search(r"(\d+(?:\.\d+)?)", n)
+            return (-float(v.group(1)) if v else 0.0, bool(re.search(r"-\d{3}$|exp|preview|latest", n)), n)
+        return sorted(set(ids), key=order)   # newest version first, stable before preview
+    if provider == "openrouter":
+        # the key must work: OpenRouter's model list is public, so check the key itself first
+        _get_json("https://openrouter.ai/api/v1/key", {"Authorization": f"Bearer {secret}"})
+        data = _get_json("https://openrouter.ai/api/v1/models", {"Authorization": f"Bearer {secret}"}).get("data") or []
+        rows = [m for m in data if {"response_format", "structured_outputs"} & set(m.get("supported_parameters") or [])]
+        return ["openrouter/auto"] + [m["id"] for m in sorted(rows, key=lambda m: m.get("created") or 0, reverse=True)]
+    raise AIError(f"Unknown provider: {provider}")
+
+
+def list_provider_models(provider: str, secret: str) -> list[str]:
+    """Live model ids for a key (cached 15 min per key). Raises AIError when the key is refused or none are listed."""
+    import hashlib
+    import time
+    key = (provider, hashlib.sha256(secret.encode()).hexdigest())
+    hit = _MODEL_CACHE.get(key)
+    if hit and time.time() - hit[0] < MODEL_CACHE_SECONDS:
+        return list(hit[1])
+    ids = list(dict.fromkeys(_fetch_models(provider, secret)))
+    if not ids:
+        raise AIError("No chat models are available to this key.")
+    _MODEL_CACHE[key] = (time.time(), ids)
+    return list(ids)

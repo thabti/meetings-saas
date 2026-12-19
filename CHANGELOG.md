@@ -2,6 +2,12 @@
 
 ## Unreleased (2026-12-19)
 
+- **Model lists come from your key:** the Model dropdown (Settings → AI and the setup wizard) now asks the provider
+  which models your key can use (OpenAI, Anthropic / Claude token, Gemini, OpenRouter) when you open a provider or
+  paste a key, newest first, with embedding, speech, image and dated-snapshot models left out
+  (`POST /api/ai/models`, cached 15 min per key). A saved model your key no longer offers is marked "not available to
+  this key". The built-in list is only a fallback when there is no key or the provider can't be reached.
+
 - **Meetings arrive on their own, like the desktop app:** before, the cloud app only synced when you clicked Refresh.
   Now it syncs every 10 min while the dashboard is open (and when you return to the tab), and server-side for every
   user through Cloud Scheduler (`POST /internal/cron/sync`, `CRON_SECRET`) or an in-process loop

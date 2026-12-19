@@ -584,6 +584,35 @@ function renderProg() {
 }
 
 let OPEN_PROV = '';
+/* the models a key can actually use, asked from the provider (POST /api/ai/models) */
+const LIVE_MODELS = {};
+const modelOpts = (pid, cur, fallback) => {
+  const x = LIVE_MODELS[pid], live = x?.source === 'live' ? x.models : null, base = live || fallback;
+  const gone = live && cur && !live.includes(cur);
+  return (cur && !base.includes(cur) ? [cur, ...base] : base).map(m =>
+    `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)}${gone && m === cur ? ' (not available to this key)' : ''}</option>`).join('');
+};
+const modelHint = pid => { const x = LIVE_MODELS[pid];
+  return !x ? '' : x.loading ? 'Loading models from your key…' : x.source === 'live' ? `${x.models.length} models available to your key` : (x.error || ''); };
+async function loadModels(pid, secret) {
+  const ticket = (LIVE_MODELS[pid] = {...(LIVE_MODELS[pid] || {}), loading: true});
+  const paintHint = () => { const h = document.querySelector(`[data-pmhint="${pid}"]`); if (h) h.textContent = modelHint(pid); };
+  paintHint();
+  let r = {};
+  try { r = await (await fetch('/api/ai/models', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({provider: pid, secret: secret || ''})})).json(); }
+  catch { r = {models: [], source: 'fallback', error: 'Couldn’t reach the server'}; }
+  if (LIVE_MODELS[pid] !== ticket) return;
+  LIVE_MODELS[pid] = {models: r.models || [], source: r.source || 'fallback', error: r.error || '', loading: false};
+  const sel = document.querySelector(`[data-pmod="${pid}"]`), p = (ME_DATA?.ai_providers || []).find(x => (x.provider || x.id) === pid) || {};
+  if (sel) { let cur = sel.value || p.model || '';
+    if (LIVE_MODELS[pid].source === 'live' && !p.model && !LIVE_MODELS[pid].models.includes(cur)) cur = LIVE_MODELS[pid].models[0] || cur;
+    sel.innerHTML = modelOpts(pid, cur, p.models || []); }
+  paintHint();
+}
+let modelTimer = null;
+document.addEventListener('input', e => { const inp = e.target.closest?.('[data-psec]'); if (!inp) return;
+  clearTimeout(modelTimer); const v = inp.value.trim();
+  if (v.length >= 20) modelTimer = setTimeout(() => loadModels(inp.dataset.psec, v), 700); });
 function provIcon(pid) {
   if (pid === 'claude_token' || pid === 'anthropic') return '<img src="/logos/claude.svg" alt="">';
   if (pid === 'openai') return '<img src="/logos/codex.svg" alt="">';
@@ -601,8 +630,6 @@ function renderProviders() {
     const pillCls = p.user_configured ? 'ok' : '';
     const btnLbl = isOpen ? 'Close' : (p.user_configured ? 'Edit' : p.platform_available ? 'Use my key' : 'Add key');
     const curModel = p.model || p.default_model || '';
-    const baseModels = (Array.isArray(p.models) && p.models.length) ? p.models : (curModel ? [curModel] : []);
-    const models = (curModel && !baseModels.includes(curModel)) ? [curModel, ...baseModels] : baseModels;
     return `
     <div class="prov ${isOpen ? 'open' : ''}">
       <div class="prov-hd">
@@ -620,8 +647,8 @@ function renderProviders() {
             <input type="password" data-psec="${esc(pid)}" autocomplete="off" spellcheck="false" placeholder="${esc(p.placeholder || 'Paste key or token')}">
           </div>
           <div class="prov-field">
-            <label><span>Model</span></label>
-            <select data-pmod="${esc(pid)}">${models.map(m => `<option value="${esc(m)}" ${m === curModel ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
+            <label><span>Model</span><span class="small muted" style="font-weight:400" data-pmhint="${esc(pid)}">${esc(modelHint(pid))}</span></label>
+            <select data-pmod="${esc(pid)}">${modelOpts(pid, curModel, Array.isArray(p.models) ? p.models : [])}</select>
           </div>
         </div>
         <div class="acts">
@@ -730,7 +757,8 @@ $('#provList').addEventListener('click', async e => {
     const id = tog.dataset.ptog;
     OPEN_PROV = OPEN_PROV === id ? '' : id;
     renderProviders();
-    if (OPEN_PROV) document.querySelector(`[data-psec="${OPEN_PROV}"]`)?.focus();
+    if (OPEN_PROV) { document.querySelector(`[data-psec="${OPEN_PROV}"]`)?.focus();
+      if (!LIVE_MODELS[OPEN_PROV]?.loading && LIVE_MODELS[OPEN_PROV]?.source !== 'live') loadModels(OPEN_PROV, ''); }
     return;
   }
   const save = e.target.closest('[data-psave]');

@@ -1,0 +1,71 @@
+"""Live model lists per API key (provider APIs mocked): chat models only, newest first, fallback on errors."""
+import pytest
+
+from saas import ai_engine
+
+
+@pytest.fixture(autouse=True)
+def fresh_cache():
+    ai_engine._MODEL_CACHE.clear()
+
+
+def fake(responses):
+    def _get(url, headers=None, params=None):
+        for k, v in responses.items():
+            if k in url:
+                if isinstance(v, Exception):
+                    raise v
+                return v
+        raise AssertionError(url)
+    return _get
+
+
+def test_openai_keeps_chat_models_newest_first(monkeypatch):
+    monkeypatch.setattr(ai_engine, "_get_json", fake({"api.openai.com": {"data": [
+        {"id": "gpt-5", "created": 1}, {"id": "gpt-6.3", "created": 9}, {"id": "o5-mini", "created": 5},
+        {"id": "text-embedding-3-large", "created": 8}, {"id": "gpt-4o-realtime-preview", "created": 7},
+        {"id": "gpt-image-2", "created": 8}, {"id": "whisper-1", "created": 2}, {"id": "gpt-5-2025-08-07", "created": 3},
+        {"id": "gpt-4o-mini-tts", "created": 6}]}}))
+    assert ai_engine.list_provider_models("openai", "sk-x") == ["gpt-6.3", "o5-mini", "gpt-5"]
+
+
+def test_anthropic_pages_and_claude_token_adds_aliases(monkeypatch):
+    pages = iter([{"data": [{"id": "claude-opus-5-5"}], "has_more": True, "last_id": "claude-opus-5-5"},
+                  {"data": [{"id": "claude-sonnet-5-5"}], "has_more": False}])
+    monkeypatch.setattr(ai_engine, "_get_json", lambda url, headers=None, params=None: next(pages))
+    assert ai_engine.list_provider_models("claude_token", "sk-ant-oat01-x") == ["claude-opus-5-5", "claude-sonnet-5-5", "opus", "sonnet", "haiku"]
+
+
+def test_gemini_generate_models_newest_version_first(monkeypatch):
+    monkeypatch.setattr(ai_engine, "_get_json", fake({"generativelanguage": {"models": [
+        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.1-pro", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.1-pro-preview", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+        {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["generateContent"]}]}}))
+    assert ai_engine.list_provider_models("gemini", "k") == ["gemini-3.1-pro", "gemini-3.1-pro-preview", "gemini-2.5-flash"]
+
+
+def test_openrouter_checks_key_and_keeps_structured_output_models(monkeypatch):
+    monkeypatch.setattr(ai_engine, "_get_json", fake({"/key": {"data": {}}, "/models": {"data": [
+        {"id": "a/old", "created": 1, "supported_parameters": ["response_format"]},
+        {"id": "b/new", "created": 5, "supported_parameters": ["structured_outputs"]},
+        {"id": "c/plain", "created": 9, "supported_parameters": ["temperature"]}]}}))
+    assert ai_engine.list_provider_models("openrouter", "k") == ["openrouter/auto", "b/new", "a/old"]
+
+
+class FakeDB:
+    def list_ai_credentials(self, uid):
+        return []
+
+
+def test_models_for_falls_back_without_key_or_on_refused_key(monkeypatch):
+    from saas.config import Settings
+    eng = ai_engine.AIEngine(FakeDB(), None, Settings())
+    r = eng.models_for({"id": "u"}, "openai")
+    assert r["source"] == "fallback" and r["models"] and "Add a key" in r["error"]
+    monkeypatch.setattr(ai_engine, "_get_json", fake({"api.openai.com": ai_engine.AIError("The key was refused")}))
+    r = eng.models_for({"id": "u"}, "openai", "sk-bad")
+    assert r["source"] == "fallback" and "refused" in r["error"]
+    monkeypatch.setattr(ai_engine, "_get_json", fake({"api.openai.com": {"data": [{"id": "gpt-6.3", "created": 1}]}}))
+    assert eng.models_for({"id": "u"}, "openai", "sk-good") == {"models": ["gpt-6.3"], "source": "live", "error": ""}

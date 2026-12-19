@@ -5358,6 +5358,36 @@ const AI_MODELS = {
   openrouter: ['anthropic/claude-opus-5-5', 'anthropic/claude-opus-4-6', 'anthropic/claude-sonnet-4-6', 'openai/gpt-5', 'google/gemini-2.5-pro', 'openrouter/auto'],
   gemini: ['gemini-2.5-pro', 'gemini-2.5-flash'],
 };
+/* the models a key can actually use, asked from the provider (POST /api/ai/models); AI_MODELS is only the fallback */
+const LIVE_MODELS = {};   // pid -> {models, source: 'live'|'fallback', error, loading}
+const modelOpts = (pid, cur) => {
+  const live = LIVE_MODELS[pid]?.source === 'live' ? LIVE_MODELS[pid].models : null;
+  const base = live || (AI_MODELS[pid] || []);
+  const gone = live && cur && !live.includes(cur);
+  return (cur && !base.includes(cur) ? [cur, ...base] : base).map(m =>
+    `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)}${gone && m === cur ? ' (not available to this key)' : ''}</option>`).join('');
+};
+const modelHint = pid => { const x = LIVE_MODELS[pid];
+  return !x ? '' : x.loading ? 'Loading models from your key…' : x.source === 'live' ? `${x.models.length} models available to your key` : esc(x.error || 'Showing the usual models'); };
+async function loadModels(pid, secret) {
+  const ticket = (LIVE_MODELS[pid] = {...(LIVE_MODELS[pid] || {}), loading: true});
+  const hint = document.querySelector(`[data-ai-mhint="${pid}"]`); if (hint) hint.textContent = modelHint(pid);
+  let r = {};
+  try { r = await (await post('/api/ai/models', {provider: pid, secret: secret || ''})).json(); } catch { r = {models: [], source: 'fallback', error: 'Couldn’t reach the server'}; }
+  if (LIVE_MODELS[pid] !== ticket) return;   // a newer request replaced this one
+  LIVE_MODELS[pid] = {models: r.models || [], source: r.source || 'fallback', error: r.error || '', loading: false};
+  const sel = document.querySelector(`[data-ai-model="${pid}"]`);
+  if (sel) { const p = (D?.saas?.ai_providers || []).find(x => (x.provider || x.id) === pid) || {};
+    let cur = sel.value || p.model || '';
+    // the default model isn't offered to this key (renamed or retired): start from the newest one it has
+    if (LIVE_MODELS[pid].source === 'live' && !p.model && !LIVE_MODELS[pid].models.includes(cur)) cur = LIVE_MODELS[pid].models[0] || cur;
+    sel.innerHTML = modelOpts(pid, cur); }
+  const h = document.querySelector(`[data-ai-mhint="${pid}"]`); if (h) h.textContent = modelHint(pid);
+}
+let modelTimer = null;
+document.addEventListener('input', e => { const inp = e.target.closest?.('[data-ai-secret]'); if (!inp) return;
+  clearTimeout(modelTimer); const v = inp.value.trim();
+  if (v.length >= 20) modelTimer = setTimeout(() => loadModels(inp.dataset.aiSecret, v), 700); });
 function aiProviderIcon(pid) {
   if (pid === 'claude_token' || pid === 'anthropic') return '<img src="/logos/claude.svg" alt="">';
   if (pid === 'openai') return '<img src="/logos/codex.svg" alt="">';
@@ -5396,8 +5426,6 @@ function setupSection() {
         : `<span class="ai-pill">Not set</span>`;
     const btnLbl = isOpen ? 'Close' : (p.user_configured ? 'Edit key' : p.platform_available ? 'Use my key' : 'Add key');
     const curModel = p.model || p.default_model || '';
-    const baseModels = (Array.isArray(p.models) && p.models.length) ? p.models : (AI_MODELS[pid] || []);
-    const models = (curModel && !baseModels.includes(curModel)) ? [curModel, ...baseModels] : baseModels;
     return `<div class="ai-card ${isOpen ? 'open' : ''}">
       <div class="ai-head">
         <div class="ai-ico">${aiProviderIcon(pid)}</div>
@@ -5421,8 +5449,8 @@ function setupSection() {
             </div>
           </div>
           <div class="ai-field">
-            <label><span>Model</span><span class="muted" style="font-weight:400">Default: ${esc(p.default_model || '')}</span></label>
-            <select data-ai-model="${esc(pid)}">${models.map(m => `<option value="${esc(m)}" ${m === curModel ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
+            <label><span>Model</span><span class="muted" style="font-weight:400" data-ai-mhint="${esc(pid)}">${modelHint(pid) || `Default: ${esc(p.default_model || '')}`}</span></label>
+            <select data-ai-model="${esc(pid)}">${modelOpts(pid, curModel)}</select>
           </div>
         </div>
         <div class="ai-fbar">
@@ -6994,6 +7022,7 @@ document.addEventListener('click', async e => {
     if (AI_OPEN.has(pid)) AI_OPEN.delete(pid); else { AI_OPEN.clear(); AI_OPEN.add(pid); }
     render();
     document.querySelector(`[data-ai-secret="${pid}"]`)?.focus();
+    if (AI_OPEN.has(pid) && !LIVE_MODELS[pid]?.loading && LIVE_MODELS[pid]?.source !== 'live') loadModels(pid, '');
     return;
   }
   const aiEye = e.target.closest('[data-ai-eye]');
