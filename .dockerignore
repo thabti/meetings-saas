@@ -1,0 +1,17 @@
+.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.env
+deploy/.env
+deploy/saas.env
+config.json
+keys.jsonl
+*.log
+docs/screenshots
+tests
+tools
+install.sh
+install.ps1

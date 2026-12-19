@@ -1,0 +1,10 @@
+services:
+  meetings-saas:
+    build: .
+    ports:
+      - "8080:8080"
+    env_file:
+      - deploy/saas.env
+    environment:
+      - PORT=8080
+    restart: unless-stopped
