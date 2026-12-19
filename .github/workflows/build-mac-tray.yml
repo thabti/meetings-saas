@@ -19,11 +19,24 @@ jobs:
           node-version: '22'
       - name: Install dependencies & build macOS .dmg
         working-directory: desktop/meetings-tray
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           npm install
-          npm run build:mac
-          DMG=$(ls dist/*.dmg | head -n 1)
-          cp "$DMG" dist/Meetings-Sync-macOS.dmg
+          if [ -z "$CSC_LINK" ]; then
+            npx electron-builder --mac dir --config.mac.identity=null
+            APP_PATH=$(ls -d dist/mac*/"Meetings Sync.app" | head -n 1)
+            codesign --force --deep --sign - "$APP_PATH"
+            hdiutil create -volname "Meetings Sync" -srcfolder "$APP_PATH" -ov -format UDZO dist/Meetings-Sync-macOS.dmg
+          else
+            npm run build:mac
+            DMG=$(ls dist/*.dmg | head -n 1)
+            cp "$DMG" dist/Meetings-Sync-macOS.dmg
+          fi
       - name: Upload .dmg artifact
         uses: actions/upload-artifact@v4
         with:

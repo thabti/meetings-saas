@@ -16,6 +16,8 @@
     "productName": "Meetings Sync",
     "mac": {
       "category": "public.app-category.productivity",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
       "target": ["dmg"]
     }
   }
