@@ -33,3 +33,8 @@ config.json.bak-*
 launchd/
 # deploy settings with secrets
 deploy/.env
+deploy/saas.env
+.venv/
+.pytest_cache/
+*.pyc
+
