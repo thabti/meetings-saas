@@ -1,8 +1,10 @@
 """FastAPI multi-tenant SaaS application for Meetings (Cloud Run + Neon DB + Google OAuth + BYOK AI)."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import re
+import urllib.parse
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +28,9 @@ from saas.data_adapter import (
     md_to_html,
 )
 from saas.db import Database
+from saas import file_text
+from saas.google_client import GoogleWorkspaceClient, thread_id_from_url
+from saas.meeting_context import att_url, render_pages_html
 from saas.intelligence import (
     build_knowledge_graph,
     ensure_meeting_embeddings,
@@ -37,6 +42,7 @@ from saas.google_oauth import (
     build_auth_url,
     exchange_code,
     fetch_userinfo,
+    get_valid_access_token,
     scope_status,
     store_oauth_tokens,
 )
@@ -47,6 +53,8 @@ from saas.sync_service import (
     generate_event_prep,
     generate_meeting_analysis,
     seed_demo_data,
+    sync_all_users,
+    sync_due,
     sync_google_workspace,
 )
 from saas.vault import (
@@ -141,9 +149,21 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
                 raise RuntimeError("DATABASE_URL environment variable is required")
             state_holder["db"] = Database(cfg.database_url)
         state_holder["db"].init_schema()
+        loop_task = None
+        if cfg.auto_sync_minutes > 0:   # always-on hosts (docker-compose, a VM); Cloud Run uses /internal/cron/sync
+            async def _auto_sync() -> None:
+                while True:
+                    await asyncio.sleep(cfg.auto_sync_minutes * 60)
+                    try:
+                        await asyncio.to_thread(sync_all_users, state_holder["db"], box, cfg)
+                    except Exception:
+                        pass
+            loop_task = asyncio.create_task(_auto_sync())
         try:
             yield
         finally:
+            if loop_task:
+                loop_task.cancel()
             if state_holder["owns_db"] and state_holder["db"] is not None:
                 state_holder["db"].close()
 
@@ -871,12 +891,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         meeting_id: str,
         user: dict[str, Any] = Depends(require_user),
         database: Database = Depends(get_db),
+        ai: AIEngine = Depends(get_ai),
     ):
         m = database.get_meeting(user["id"], meeting_id)
         if not m:
             raise HTTPException(status_code=404, detail="Meeting not found")
         try:
-            ctx = enrich_meeting_google_context(database, box, cfg, user, m)
+            ctx = enrich_meeting_google_context(database, box, cfg, user, m, ai=ai)
             return {"ok": True, "context": ctx}
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1513,12 +1534,34 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
                 generate_meeting_analysis(database, ai, user, m)
             except AIError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-        elif kind == "enrich" and m:
-            try:
-                enrich_meeting_google_context(database, box, cfg, user, m)
-            except Exception as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif kind in ("enrich", "attachments") and m:
+            # related email, Drive files and attachments: runs in the background, the page polls /api/data
+            if not database.get_oauth_token(user["id"], "google"):
+                raise HTTPException(status_code=400, detail="Connect Google in Settings to find related email and files.")
+            job = database.create_job(user["id"], f"context:{kind}:{m['id']}", f"Gathering email & files for {m.get('title') or 'meeting'}…")
+            vault = get_current_vault()
+
+            def _gather() -> None:
+                try:
+                    res = enrich_meeting_google_context(database, box, cfg, user, m, ai=ai)
+                    database.finish_job(job["id"], "completed", result={"threads": len(res["threads"]), "docs": len(res["docs"])},
+                                        message="Email & files gathered.")
+                except Exception as exc:
+                    database.finish_job(job["id"], "failed", error=str(exc)[:500], message="Couldn't gather email & files.")
+
+            asyncio.get_running_loop().run_in_executor(None, _run_with_vault, vault, _gather)
+            return {"ok": True, "running": True}
         return {"ok": True}
+
+    @app.post("/internal/cron/sync")
+    def post_cron_sync(request: Request, database: Database = Depends(get_db)):
+        """Background sync for every user (Cloud Scheduler every 5–10 min, header X-Cron-Secret: $CRON_SECRET).
+        Synchronous on purpose: Cloud Run only gives CPU while a request is open."""
+        import hmac
+        given = request.headers.get("x-cron-secret") or ""
+        if not cfg.cron_secret or not hmac.compare_digest(given, cfg.cron_secret):
+            raise HTTPException(status_code=404, detail="Not found")
+        return {"ok": True, **sync_all_users(database, box, cfg)}
 
     @app.post("/api/refresh")
     def post_api_refresh(
@@ -1528,6 +1571,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         ai: AIEngine = Depends(get_ai),
     ):
         tok = database.get_oauth_token(user["id"], "google")
+        if tok and not sync_due(database, user["id"], 0):   # one already running: don't start a second
+            return {"ok": True, "running": True, "step": "Syncing Google Calendar & Drive…"}
         if tok:
             vault = get_current_vault()
             background.add_task(_run_with_vault, vault, sync_google_workspace, database, box, cfg, ai, user, True)
@@ -1920,10 +1965,96 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             cat = "Strategy"
         return {"ok": True, "category": cat}
 
+    def _google_client(database: Database, user: dict[str, Any]) -> GoogleWorkspaceClient:
+        token, scopes = get_valid_access_token(database, box, cfg, user["id"])
+        if not token:
+            raise HTTPException(status_code=400, detail="Connect Google in Settings first.")
+        return GoogleWorkspaceClient(token)
+
+    def _read_thread(database: Database, user: dict[str, Any], url: str, subject: str) -> dict[str, Any]:
+        """A whole Gmail thread, live and read-only, in the shape the email panel shows."""
+        client = _google_client(database, user)
+        tid = thread_id_from_url(url)
+        thread = None
+        if tid:
+            try:
+                thread = client.get_thread(tid)
+            except Exception:
+                thread = None   # a Gmail web-UI id (not an API id): fall back to the subject
+        if thread is None and subject.strip():
+            q = 'subject:"' + re.sub(r'["\\]', " ", subject)[:150] + '"'
+            ids = client.search_thread_ids(q, limit=1)
+            thread = client.get_thread(ids[0]) if ids else None
+        if not thread:
+            return {"found": False, "messages": []}
+        for msg in thread["messages"]:
+            for a in msg["attachments"]:
+                a["saved"] = {"status": "too_large" if a["size_bytes"] > 12_000_000 else "saved",
+                              "url": att_url(a["message_id"], a["part_id"], a["filename"]), "size": a["size_bytes"]}
+        return {"found": True, "subject": thread["subject"], "thread_url": thread["thread_url"], "messages": thread["messages"],
+                "generated_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+
     @app.get("/api/mail")
+    def api_mail(
+        url: str = "",
+        subject: str = "",
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        try:
+            return {"ok": True, "key": url, "state": "", "mail": _read_thread(database, user, url, subject)}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            return {"ok": False, "key": url, "state": "error", "mail": None, "error": str(exc)[:300]}
+
     @app.post("/api/mail-load")
-    def api_mail_placeholder(_user: dict[str, Any] = Depends(require_user)):
-        return {"ok": True, "key": "", "mail": None, "state": ""}
+    def api_mail_load(_user: dict[str, Any] = Depends(require_user)):
+        return {"ok": True, "state": ""}   # /api/mail reads live from Gmail: nothing to queue
+
+    # attachments: streamed from Gmail on demand, never stored. Outside /api/ so the PDF viewer / <img> / iframe can
+    # load them with the session cookie alone (they read Google, not the encrypted database).
+    INLINE_TYPES = ("application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "text/plain", "text/csv")
+
+    def _attachment(request: Request, database: Database, message_id: str, part_id: str) -> tuple[bytes, str, str]:
+        user = get_optional_user(request, database)
+        if not user:
+            raise HTTPException(status_code=401, detail="Sign in first")
+        if not re.fullmatch(r"[A-Za-z0-9]{6,40}", message_id) or not re.fullmatch(r"[0-9.]{1,12}", part_id):
+            raise HTTPException(status_code=400, detail="Bad attachment reference")
+        try:
+            return _google_client(database, user).get_attachment(message_id, part_id)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Gmail: {str(exc)[:200]}") from exc
+
+    @app.get("/att/{message_id}/{part_id}/{filename}")
+    def get_attachment_file(message_id: str, part_id: str, filename: str, request: Request,
+                            database: Database = Depends(get_db)):
+        data, name, mime = _attachment(request, database, message_id, part_id)
+        ext = file_text.ext_of(name)
+        if ext in ("txt", "csv", "md", "json"):
+            mime = "text/plain; charset=utf-8"           # never render an attachment as HTML/script
+        inline = mime.split(";")[0] in INLINE_TYPES
+        disp = "inline" if inline else "attachment"
+        return Response(data, media_type=mime if inline else "application/octet-stream", headers={
+            "Content-Disposition": f"{disp}; filename*=UTF-8''{urllib.parse.quote(name)}",
+            "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; plugin-types application/pdf",
+            "X-Frame-Options": "SAMEORIGIN", "Cache-Control": "private, max-age=600"})
+
+    @app.get("/attview/{message_id}/{part_id}/{filename}")
+    def get_attachment_view(message_id: str, part_id: str, filename: str, request: Request,
+                            database: Database = Depends(get_db)):
+        """Word / PowerPoint / Excel as readable pages (one "slide" per page). PDFs use the browser's own viewer."""
+        headers = {"X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"}
+        if file_text.ext_of(filename) == "pdf":
+            return HTMLResponse("No preview", headers=headers)
+        data, name, mime = _attachment(request, database, message_id, part_id)
+        r = file_text.extract(data, name, mime)
+        if not r["pages"] or not any(p.strip() for p in r["pages"]):
+            return HTMLResponse("No preview", headers=headers)
+        return HTMLResponse(render_pages_html(name, r["pages"]), headers=headers)
 
     @app.post("/mcp")
     async def post_mcp(

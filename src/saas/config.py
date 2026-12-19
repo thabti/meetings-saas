@@ -85,6 +85,12 @@ class Settings:
     claude_bin: str = "claude"
     mac_tray_dmg_url: str = ""
 
+    # Background sync (like the desktop app's 5-minute service): POST /internal/cron/sync with X-Cron-Secret from
+    # Cloud Scheduler, and/or an in-process loop for always-on hosts (AUTO_SYNC_MINUTES > 0; off on Cloud Run).
+    cron_secret: str = ""
+    auto_sync_minutes: int = 0
+    sync_interval_minutes: int = 10   # a user is synced again at most this often
+
     @property
     def google_scopes(self) -> list[str]:
         custom = os.environ.get("GOOGLE_OAUTH_SCOPES", "").strip()
@@ -141,5 +147,8 @@ def load_settings() -> Settings:
         platform_openrouter_api_key=os.environ.get("PLATFORM_OPENROUTER_API_KEY", "").strip(),
         platform_gemini_api_key=os.environ.get("PLATFORM_GEMINI_API_KEY", "").strip(),
         claude_bin=os.environ.get("CLAUDE_BIN", "claude").strip(),
+        cron_secret=os.environ.get("CRON_SECRET", "").strip(),
+        auto_sync_minutes=int(os.environ.get("AUTO_SYNC_MINUTES", "0") or 0),
+        sync_interval_minutes=max(3, int(os.environ.get("SYNC_INTERVAL_MINUTES", "10") or 10)),
         mac_tray_dmg_url=os.environ.get("MAC_TRAY_DMG_URL", "").strip(),
     )

@@ -6146,6 +6146,22 @@ document.addEventListener('click', async e => {
 let ACT_T = 0;
 ['click', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, () => { if (Date.now() - ACT_T > 60000) { ACT_T = Date.now(); postNow('/api/active', {}).catch(() => {}); } }, {passive: true, capture: true}));
 $('#att').onclick = e => { e.stopPropagation(); showRefresh(D?.refresh); $('#rpop').hidden = !$('#rpop').hidden; loadQueue(); };
+/* Keep meetings coming in without clicking Refresh (the desktop app syncs every 5 min): while this page is open and
+   visible, sync quietly every 10 min and when you come back to the tab. The server also syncs in the background for
+   accounts it can (not strict Zero-Trust ones: their key is only in this browser), and skips a sync already running. */
+const AUTOSYNC_MIN = 10;
+let lastAutoSync = Date.now();
+async function autoSync(force) {
+  if (document.hidden || !D?.saas?.google?.connected) return;
+  if (!force && Date.now() - lastAutoSync < AUTOSYNC_MIN * 60000) return;
+  lastAutoSync = Date.now();
+  try { const st = await (await post('/api/refresh')).json(); if (st.running) { showRefresh(st); watchRefresh(); } } catch {}
+}
+setInterval(() => autoSync(false), 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastAutoSync > 3 * 60000) autoSync(true); });
+// times are shown in your own time zone: remember the browser's if setup didn't save one
+setTimeout(() => { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz && D?.saas?.user && !D.saas.user.settings?.timezone) post('/api/settings', {timezone: tz}).then(() => load()); } catch {} }, 4000);
 $('#refresh-btn').onclick = async () => { const r = await (await post('/api/refresh')).json(); showRefresh(r); $('#rpop').hidden = false; loadQueue(); watchRefresh(); };
 document.addEventListener('click', e => { if (!e.target.closest('#refresh')) $('#rpop').hidden = true; });
 let rTimer = null;

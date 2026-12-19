@@ -1091,6 +1091,20 @@ class Database:
                 (status, Jsonb(result or {}), error[:1000], message[:300], job_id),
             )
 
+    def google_user_ids(self) -> list[str]:
+        """Every user with a connected Google account (background sync)."""
+        with self.connection() as conn:
+            rows = conn.execute("SELECT user_id FROM oauth_tokens WHERE provider = 'google' ORDER BY user_id").fetchall()
+            return [str(r["user_id"]) for r in rows]
+
+    def last_job(self, user_id: str, job_type: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM sync_jobs WHERE user_id = %s AND job_type = %s ORDER BY created_at DESC LIMIT 1",
+                (user_id, job_type),
+            ).fetchone()
+            return _serialize_row(row)
+
     def list_jobs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
         with self.connection() as conn:
             rows = conn.execute(

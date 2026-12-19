@@ -101,6 +101,47 @@ def _hhmm(ts: str | None) -> str:
     return m.group(1) if m else ""
 
 
+def user_tz(settings: dict[str, Any] | None) -> dt.tzinfo:
+    """The user's time zone (Settings → Time zone, set from the browser at setup); UTC if unknown."""
+    name = str((settings or {}).get("timezone") or "").strip()
+    if name:
+        try:
+            from zoneinfo import ZoneInfo
+            return ZoneInfo(name)
+        except Exception:
+            pass
+    return dt.timezone.utc
+
+
+def _as_dt(ts: Any) -> dt.datetime | None:
+    if isinstance(ts, dt.datetime):
+        d = ts
+    else:
+        try:
+            d = dt.datetime.fromisoformat(str(ts or "").replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+def is_all_day(start: Any, end: Any) -> bool:
+    """Google all-day events are stored as UTC midnight to midnight."""
+    s, e = _as_dt(start), _as_dt(end)
+    if not s or s.astimezone(dt.timezone.utc).time() != dt.time(0, 0):
+        return False
+    return e is None or ((e - s).total_seconds() % 86400 == 0 and e > s)
+
+
+def local_hhmm(ts: Any, tz: dt.tzinfo) -> str:
+    d = _as_dt(ts)
+    return f"{d.astimezone(tz):%H:%M}" if d else ""
+
+
+def local_date(ts: Any, tz: dt.tzinfo) -> str:
+    d = _as_dt(ts)
+    return f"{d.astimezone(tz):%Y-%m-%d}" if d else _date_part(ts)
+
+
 def _date_part(ts: str | None) -> str:
     if not ts:
         return ""
@@ -232,6 +273,11 @@ def build_api_data(
 ) -> dict[str, Any]:
     uid = user["id"]
     settings = user.get("settings") or {}
+    tz = user_tz(settings)
+
+    def _ev_date(e: dict[str, Any]) -> str:
+        st = e.get("start_time")
+        return _date_part(st) if is_all_day(st, e.get("end_time")) else local_date(st, tz)
     me = (user.get("name") or user.get("email") or "").strip()
 
     meetings_rows = db.list_meetings(uid, limit=250)
@@ -240,7 +286,19 @@ def build_api_data(
     digests_by_meeting = db.list_all_latest_digests(uid)
     links_rows = db.list_meeting_links(uid)
     ann_rows = db.list_annotations(uid)
-    jobs_rows = db.list_jobs(uid, limit=10)
+    jobs_rows = db.list_jobs(uid, limit=30)
+    # per-meeting background jobs ("context:<enrich|attachments>:<meeting id>"); a run older than 10 min is stale
+    _stale = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=10)
+
+    def _fresh(j: dict[str, Any]) -> bool:
+        try:
+            t = dt.datetime.fromisoformat(str(j.get("started_at") or j.get("created_at")))
+            return (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)) >= _stale
+        except (TypeError, ValueError):
+            return False
+
+    ctx_running = {tuple(str(j.get("job_type"))[8:].split(":", 1)) for j in jobs_rows
+                   if str(j.get("job_type") or "").startswith("context:") and j.get("status") == "running" and _fresh(j)}
 
     # Index actions by meeting_id and separate custom/manual standalone actions
     actions_by_meeting: dict[str, list[dict[str, Any]]] = {}
@@ -306,12 +364,12 @@ def build_api_data(
             })
 
     # Build meetings list in chronological order (oldest -> newest, as app.html expects)
-    cal_by_key = {(_date_part(e.get("start_time")), _norm(e.get("title", ""))): e for e in events_rows}
+    cal_by_key = {(_ev_date(e), _norm(e.get("title", ""))): e for e in events_rows}
     meetings: list[dict[str, Any]] = []
     all_decisions: list[dict[str, Any]] = []
     people_counts: Counter[str] = Counter()
 
-    for m in sorted(meetings_rows, key=lambda x: (_date_part(x.get("meeting_date")), _hhmm(x.get("start_time")))):
+    for m in sorted(meetings_rows, key=lambda x: (_date_part(x.get("meeting_date")), local_hhmm(x.get("start_time"), tz))):
         mid = m["id"]
         mdate = _date_part(m.get("meeting_date"))
         people = _clean_attendees(m.get("attendees"))
@@ -320,34 +378,22 @@ def build_api_data(
 
         mdigests = digests_by_meeting.get(mid, {})
         analysis = (mdigests.get("analysis") or {}).get("data") or {}
-        gctx = (mdigests.get("google_context") or {}).get("data") or None
-
+        gdig = mdigests.get("google_context") or mdigests.get("email_context") or {}
+        gctx = gdig.get("data") or None
         context_obj = None
-        if gctx:
-            threads = []
-            for em in gctx.get("emails") or []:
-                threads.append({
-                    "subject": em.get("subject") or "(no subject)",
-                    "from": em.get("from") or "",
-                    "date": em.get("date") or "",
-                    "snippet": em.get("snippet") or "",
-                    "url": em.get("url") or "",
-                    "tag": "fyi",
-                })
-            docs = []
-            for df in gctx.get("drive_files") or []:
-                docs.append({
-                    "name": df.get("name") or "Drive file",
-                    "url": df.get("url") or "",
-                    "modified": df.get("modifiedTime") or "",
-                    "mime": df.get("mimeType") or "",
-                })
+        if gctx and "threads" in gctx:          # saas.meeting_context: already in the dashboard's shape
+            context_obj = {**gctx, "meeting_id": m["id"], "generated_at": gctx.get("generated_at") or gdig.get("created_at"),
+                           "provider": gdig.get("provider_used") or ""}
+        elif gctx:                              # older digests: {"emails": [...], "files"/"drive_files": [...]}
+            threads = [{"subject": em.get("subject") or "(no subject)", "from": em.get("from") or "", "date": em.get("date") or "",
+                        "why": em.get("snippet") or "", "url": em.get("url") or "", "kind": "fyi", "attachments": []}
+                       for em in gctx.get("emails") or []]
+            docs = [{"title": df.get("name") or "Drive file", "url": df.get("webViewLink") or df.get("url") or "",
+                     "modified": str(df.get("modifiedTime") or "")[:10].replace("-", "/"), "mime": df.get("mimeType") or "", "why": ""}
+                    for df in (gctx.get("files") or gctx.get("drive_files") or [])]
             if threads or docs:
-                context_obj = {
-                    "threads": threads,
-                    "docs": docs,
-                    "generated_at": (mdigests.get("google_context") or {}).get("created_at"),
-                }
+                context_obj = {"meeting_id": m["id"], "threads": threads, "docs": docs, "context": [], "open_asks": [],
+                               "generated_at": gdig.get("created_at")}
 
         decs = list(m.get("decisions") or analysis.get("decisions") or [])
         tldr = None
@@ -389,8 +435,8 @@ def build_api_data(
             "id": mid,
             "title": m.get("title") or "Untitled meeting",
             "date": mdate,
-            "start": _hhmm(m.get("start_time")),
-            "end": _hhmm(m.get("end_time")),
+            "start": local_hhmm(m.get("start_time"), tz),
+            "end": local_hhmm(m.get("end_time"), tz),
             "duration": _duration_min(m.get("start_time"), m.get("end_time")),
             "people": people,
             "reviewed": bool(m.get("reviewed")),
@@ -404,7 +450,7 @@ def build_api_data(
             "source": m.get("source") or "",
             "sources": [{"id": mid, "label": src_label, "source": m.get("source") or "", "summary_html": summary_html}],
             "aliases": [],
-            "jobs": {k: "" for k in ("actions", "dedupe", "enrich", "attachments", "research", "jira", "meeting", "combine")},
+            "jobs": {k: "running" if (k, str(m["id"])) in ctx_running else "" for k in ("actions", "dedupe", "enrich", "attachments", "research", "jira", "meeting", "combine")},
             "jira": None,
             "research": None,
             "tldr": tldr,
@@ -416,12 +462,14 @@ def build_api_data(
     # Build calendar events list
     events: list[dict[str, Any]] = []
     meeting_by_key = {(_date_part(m.get("meeting_date")), _norm(m.get("title", ""))): m for m in meetings_rows}
+    meeting_by_event = {str(m["calendar_event_id"]): m for m in meetings_rows if m.get("calendar_event_id")}
     for e in events_rows:
-        edate = _date_part(e.get("start_time"))
+        edate = _ev_date(e)
+        allday = is_all_day(e.get("start_time"), e.get("end_time"))
         epeople = _clean_attendees(e.get("attendees"))
         for p in epeople:
             people_counts[p] += 1
-        matched = meeting_by_key.get((edate, _norm(e.get("title", ""))))
+        matched = meeting_by_event.get(str(e["id"])) or meeting_by_key.get((edate, _norm(e.get("title", ""))))
         pb = e.get("prep_brief") if isinstance(e.get("prep_brief"), dict) and e.get("prep_brief") else None
         brief_obj = None
         if pb:
@@ -439,9 +487,9 @@ def build_api_data(
             "id": e["id"],
             "title": e.get("title") or "Untitled event",
             "date": edate,
-            "start": _hhmm(e.get("start_time")),
-            "end": _hhmm(e.get("end_time")),
-            "all_day": not bool(_hhmm(e.get("start_time"))),
+            "start": "" if allday else local_hhmm(e.get("start_time"), tz),
+            "end": "" if allday else local_hhmm(e.get("end_time"), tz),
+            "all_day": allday,
             "people": epeople,
             "join": e.get("hangout_link") or "",
             "html_link": e.get("html_link") or "",
@@ -481,7 +529,7 @@ def build_api_data(
     projects_payload = build_projects_payload(db, user, meetings_rows, events_rows)
 
     # Refresh state from latest sync_job
-    running_job = next((j for j in jobs_rows if j.get("status") == "running"), None)
+    running_job = next((j for j in jobs_rows if j.get("status") == "running" and not str(j.get("job_type") or "").startswith("context:")), None)
     last_job = jobs_rows[0] if jobs_rows else None
     refresh_state = {
         "running": bool(running_job),

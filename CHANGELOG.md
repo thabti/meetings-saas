@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased (2026-12-19)
+
+- **Meetings arrive on their own, like the desktop app:** before, the cloud app only synced when you clicked Refresh.
+  Now it syncs every 10 min while the dashboard is open (and when you return to the tab), and server-side for every
+  user through Cloud Scheduler (`POST /internal/cron/sync`, `CRON_SECRET`) or an in-process loop
+  (`AUTO_SYNC_MINUTES`). Background sync unlocks the user's vault key from Drive (fetch only), so data stays
+  encrypted; strict Zero-Trust accounts sync only while their dashboard is open. A Refresh during a running sync no
+  longer starts a second one.
+- **Finds every Meet note, not just the latest 25:** Drive is paged through like the desktop app (100 per page;
+  shortcuts and shared drives included). The first sync looks back 120 days, later ones 21 days, and docs unchanged
+  since the last import are skipped instead of downloaded again.
+- **Right date, time and people for each note:** the start time comes from the doc name
+  (`2026/12/04 16:47 GMT+04:00`), not the file's creation time. The duration comes from "Transcription ended after",
+  and each note is linked to its calendar event (attendees, end time, the real title instead of "Meeting started…").
+  Calendar is paged too (it stopped at 60 events before).
+- **Summaries for the whole backlog:** each sync summarises up to 4 meetings without one, newest first. Before, only
+  the first 3 found by a sync were ever summarised.
+- **Times in your time zone:** meetings and calendar events showed UTC times (a 10:58 Dubai meeting read 06:58, late
+  meetings could land on the next day). They now use your time zone (Settings, or the browser's, saved
+  automatically). All-day events show as all-day instead of at 00:00.
+
+- **Email, files & attachments for every meeting (new):** the "Email & Files" tab now fills in. Gmail is searched by
+  the meeting's distinctive title words and its attendees, from 3 weeks before to 1 week after the meeting. Each thread
+  is read in full, Drive files are matched (by search and by links in those emails), and email attachments are
+  downloaded and read: PDF, Word, PowerPoint, Excel, CSV and text. One AI call then says why each email/file matters,
+  drops unrelated mail, says what each attachment is (kind, relevance, summary, key figures), what's new, and who is
+  still waiting on whom. Without an AI key, the raw results still show. This runs automatically for meetings from the
+  last 3 days after each sync (up to 3 per sync), or on demand with **Find email & files now** / **Re-check**.
+- **Email reader:** clicking an email opens the whole thread in the side panel, live from Gmail (read-only), with
+  attachments and linked Drive files.
+- **Attachment viewer:** PDFs open in the browser's own PDF reader. Word, PowerPoint and Excel files show as readable
+  pages (slide by slide), and images inline. Files stream from Gmail on demand and are never stored
+  (`/att/…`, `/attview/…`).
+- Fixed: related email and Drive results were saved as `email_context` but read as `google_context`, so they never
+  showed. New dependency: `pypdf`.
+
+- **Calendar matches the local app again:** the side calendar (Day / Week, week strip, hour timeline, now line, day and
+  week briefs) is copied back from the original `meetings` app, our gold standard. The SaaS-only Month view and the
+  "Calendar Overhaul" styles are removed. This also fixes an unclosed `.lane` element in the Day timeline. A saved
+  Month view falls back to Day.
+- **Dates in one unambiguous format:** absolute times now read `2026/12/17 10:58`, in your own time zone. This applies to meeting
+  and event headers (`Thu 2026/12/17 10:58–11:30`), email/Markdown exports, quick-open results, custom
+  action "Created" tooltips, the Usage table, and any "… ago" older than a day.
+- **Projects screen fixed:** cards showed an `undefined` status chip and an empty stage. Projects now send a real
+  status (manual override → AI → `unknown`; the DB default `active` is no longer shown), a stage (manual → AI →
+  `discovery`, as in the local app) and a lead. The On track / At risk / Blocked filters count correctly again.
+
 ## 1.2.13 (2026-12-16)
 
 - **Google Workspace CLI setup made easier:** Setup now links to Google's 1-click Personal Mode OAuth setup (creating

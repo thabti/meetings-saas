@@ -170,8 +170,11 @@ def unseal_dek_cookie(cookie_val: str, session_secret: str, session_token_hash: 
 
 # ---------- Google Drive appDataFolder Key Custody ----------
 
-def get_or_create_drive_dek(access_token: str, timeout: float = 20.0) -> tuple[bytes, bool]:
+def get_or_create_drive_dek(access_token: str, timeout: float = 20.0, create: bool = True) -> tuple[bytes, bool]:
     """Fetch or create the user's 256-bit DEK in their private Google Drive `appDataFolder`.
+
+    create=False (background sync): only fetch an existing key; raise VaultError when there is none, so a job never
+    encrypts data with a new key the user's other sessions don't have.
 
     Returns (dek_bytes, created_new). The DEK never touches our database.
     """
@@ -206,6 +209,9 @@ def get_or_create_drive_dek(access_token: str, timeout: float = 20.0) -> tuple[b
         if len(dek) != 32:
             raise VaultError("Invalid DEK length in Drive appDataFolder")
         return dek, False
+
+    if not create:
+        raise VaultError("No vault key in Drive appDataFolder")
 
     # First login: generate a fresh 256-bit DEK and save ONLY in the user's Drive appDataFolder
     dek = generate_dek()

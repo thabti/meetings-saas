@@ -90,30 +90,170 @@ def enrich_meeting_google_context(
     settings: Settings,
     user: dict[str, Any],
     meeting: dict[str, Any],
+    ai: AIEngine | None = None,
+    read_attachments: bool = True,
 ) -> dict[str, Any]:
-    token, scopes = get_valid_access_token(db, box, settings, user["id"])
-    if not token:
-        raise RuntimeError("Google account is not connected. Sign in with Google first.")
-    client = GoogleWorkspaceClient(token)
-    keywords = re.sub(r"[^A-Za-z0-9 ]+", " ", meeting.get("title") or "").strip()[:80]
-    emails: list[dict[str, Any]] = []
-    files: list[dict[str, Any]] = []
-    warnings: list[str] = []
+    """Related email threads, Drive files and attachments for a meeting (saas.meeting_context)."""
+    from saas.meeting_context import build_meeting_context
+    return build_meeting_context(db, box, settings, ai, user, meeting, read_attachments=read_attachments)
 
-    if any("gmail" in s for s in scopes):
-        try:
-            emails = client.search_emails(keywords, limit=6)
-        except Exception as exc:
-            warnings.append(f"Gmail: {exc}")
-    if any("drive" in s for s in scopes):
-        try:
-            files = client.search_drive_files(keywords, limit=6)
-        except Exception as exc:
-            warnings.append(f"Drive: {exc}")
 
-    payload = {"emails": emails, "files": files, "warnings": warnings}
-    db.add_digest(user["id"], meeting["id"], "email_context", payload, provider_used="google", model_used="rest")
-    return payload
+def enrich_recent_meetings(
+    db: Database,
+    box: SecretBox,
+    settings: Settings,
+    ai: AIEngine | None,
+    user: dict[str, Any],
+    days: int = 3,
+    max_runs: int = 3,
+) -> int:
+    """After a sync: gather context for recent meetings that have none yet (capped: each run may cost one AI call)."""
+    since = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+    done = 0
+    for m in db.list_meetings(user["id"], limit=60):
+        if done >= max_runs:
+            break
+        if str(m.get("meeting_date") or "") < since:
+            continue
+        if "google_context" in db.latest_digests(user["id"], m["id"]):
+            continue
+        try:
+            full = db.get_meeting(user["id"], m["id"]) or m
+            enrich_meeting_google_context(db, box, settings, user, full, ai=ai)
+            done += 1
+        except Exception:
+            break   # Google not connected / quota: try again next sync
+    return done
+
+
+MAX_ANALYZE_PER_RUN = 4
+FIRST_SYNC_DAYS = 120     # first run: bring in the last four months of Meet notes
+RESYNC_DAYS = 21          # later runs: docs changed in the last three weeks (Gemini edits notes after the call)
+
+_TITLE_TIME = re.compile(r"(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2})(?: (GMT([+-]\d{1,2}):?(\d{2})?|[A-Z]{2,5}))?")
+_TZ_ABBR = {"UTC": 0, "GMT": 0, "EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "PST": -8, "PDT": -7, "CET": 1,
+            "CEST": 2, "BST": 1, "IST": 5.5, "GST": 4, "AST": 3}
+_GENERIC = re.compile(r"^(meeting started|untitled|meeting notes?|transcript)\b", re.I)
+
+
+def title_start(doc_name: str, tz: dt.tzinfo | None = None) -> dt.datetime | None:
+    """Start time from a Meet doc name ("Weekly sync - 2026/12/04 16:47 GMT+04:00 - Notes by Gemini"), timezone-aware.
+    Without an offset in the name the time is taken as the user's local time."""
+    m = _TITLE_TIME.search(doc_name or "")
+    if not m:
+        return None
+    off: float | None = None
+    if m.group(7):
+        hours = int(m.group(7))
+        off = hours + (1 if hours >= 0 and not m.group(7).startswith("-") else -1) * int(m.group(8) or 0) / 60
+    elif m.group(6) in _TZ_ABBR:
+        off = _TZ_ABBR[m.group(6)]
+    zone = dt.timezone(dt.timedelta(hours=off)) if off is not None else (tz or dt.timezone.utc)
+    try:
+        return dt.datetime(int(m[1]), int(m[2]), int(m[3]), int(m[4]), int(m[5]), tzinfo=zone)
+    except ValueError:
+        return None
+
+
+def clean_note_title(doc_name: str) -> str:
+    t = re.sub(r"\s*-\s*Notes by Gemini.*$|\s*-\s*Transcript\s*$", "", doc_name or "", flags=re.I)
+    t = _TITLE_TIME.sub("", t)
+    return re.sub(r"\s*[-–]\s*$|^\s*[-–]\s*", "", re.sub(r"\s{2,}", " ", t)).strip() or (doc_name or "").strip()
+
+
+def note_duration_min(text: str) -> int:
+    m = re.search(r"transcription ended after (\d+):(\d{2}):(\d{2})", text or "", re.I)
+    return int(m[1]) * 60 + int(m[2]) + (1 if int(m[3]) >= 30 else 0) if m else 0
+
+
+def match_event(events: list[dict[str, Any]], start: dt.datetime | None, title: str) -> dict[str, Any] | None:
+    """The calendar event a Meet note belongs to: the nearest start within 45 minutes (title words break ties)."""
+    if not start:
+        return None
+    words = set(re.findall(r"\w{3,}", title.lower()))
+    best, best_score = None, None
+    for ev in events:
+        st = ev.get("start_time")
+        if isinstance(st, str):
+            try:
+                st = dt.datetime.fromisoformat(st.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if not isinstance(st, dt.datetime):
+            continue
+        gap = abs((st - start).total_seconds()) / 60
+        if gap > 45:
+            continue
+        overlap = len(words & set(re.findall(r"\w{3,}", str(ev.get("title") or "").lower())))
+        score = gap - 20 * overlap
+        if best_score is None or score < best_score:
+            best, best_score = ev, score
+    return best
+
+
+def import_meet_notes(db: Database, client: GoogleWorkspaceClient, user: dict[str, Any], warnings: list[str]) -> tuple[int, int]:
+    """Bring in every Meet notes / transcript doc in Drive like the desktop app does: all pages, start time from the
+    doc name, linked to its calendar event (attendees, end time). Docs unchanged since the last import are skipped.
+    Returns (imported or updated, unchanged)."""
+    from saas.data_adapter import user_tz
+    tz = user_tz(user.get("settings") or {})
+    existing = {m.get("external_id"): m for m in db.list_meetings(user["id"], limit=5000)}
+    first = not any(str(k or "").startswith("gdrive-") for k in existing)
+    days = FIRST_SYNC_DAYS if first else RESYNC_DAYS
+    docs = client.find_meet_notes(days=days, limit=600 if first else 200)
+    events = db.list_all_calendar_events(user["id"], days_back=days + 7, days_ahead=1) if docs else []
+    imported = unchanged = 0
+    for f in docs:
+        fid = str(f.get("id") or "")
+        if not fid:
+            continue
+        ext = f"gdrive-{fid}"
+        old = existing.get(ext)
+        modified = str(f.get("modifiedTime") or "")
+        if old and (old.get("meta") or {}).get("drive_modified") == modified and old.get("has_transcript"):
+            unchanged += 1
+            continue
+        try:
+            text = client.export_doc_text(fid)
+        except Exception as exc:
+            warnings.append(f"Couldn't read '{f.get('name')}': {str(exc)[:120]}")
+            continue
+        name = str(f.get("name") or "Google Meet note")
+        start = title_start(name, tz)
+        if not start:   # no time in the name: the doc's creation time is the best guess
+            try:
+                start = dt.datetime.fromisoformat(str(f.get("createdTime") or "").replace("Z", "+00:00"))
+            except ValueError:
+                start = None
+        title = clean_note_title(name)
+        ev = match_event(events, start, title)
+        if ev and (_GENERIC.match(title) or not title):
+            title = ev.get("title") or title
+        dur = note_duration_min(text)
+        end = start + dt.timedelta(minutes=dur) if start and dur else (ev.get("end_time") if ev else None)
+        if isinstance(end, str):
+            end = dt.datetime.fromisoformat(end.replace("Z", "+00:00"))
+        attendees = [a for a in (ev.get("attendees") or []) if isinstance(a, dict) and "resource.calendar" not in str(a.get("email"))] if ev else []
+        mdate = start.astimezone(tz).date().isoformat() if start else dt.date.today().isoformat()
+        db.upsert_meeting(
+            user_id=user["id"],
+            external_id=ext,
+            title=title,
+            meeting_date=mdate,
+            source="google_meet",
+            start_time=start,
+            end_time=end,
+            attendees=attendees,
+            calendar_event_id=str(ev["id"]) if ev else "",
+            drive_file_id=fid,
+            drive_url=str(f.get("webViewLink") or ""),
+            transcript_text=text[:200000],
+            raw_md=text[:200000],
+            meta={"drive_name": name, "drive_modified": modified, "owners": f.get("owners") or [],
+                  "duration_min": dur},
+        )
+        imported += 1
+    return imported, unchanged
 
 
 def sync_google_workspace(
@@ -137,7 +277,8 @@ def sync_google_workspace(
 
         if any("calendar" in s for s in scopes):
             try:
-                events = client.list_calendar_events(days_back=7, days_ahead=14)
+                first = db.last_job(user["id"], "google_sync") is None or not db.list_all_calendar_events(user["id"], days_back=30, days_ahead=0)
+                events = client.list_calendar_events(days_back=60 if first else 14, days_ahead=21)
                 for ev in events:
                     db.upsert_calendar_event(
                         user_id=user["id"],
@@ -155,43 +296,37 @@ def sync_google_workspace(
             except Exception as exc:
                 warnings.append(f"Calendar sync warning: {exc}")
 
+        skipped_count = 0
         if any("drive" in s for s in scopes):
             try:
-                docs = client.find_meet_notes(days=45, limit=20)
-                for f in docs:
-                    fid = str(f.get("id") or "")
-                    if not fid:
-                        continue
-                    text = client.export_doc_text(fid)
-                    name = str(f.get("name") or "Google Meet Note")
-                    clean_title = re.sub(r"\s*-\s*Notes by Gemini.*$", "", name, flags=re.I).strip() or name
-                    created_str = str(f.get("createdTime") or f.get("modifiedTime") or "")
-                    mdate = created_str[:10] if len(created_str) >= 10 else dt.date.today().isoformat()
-                    meeting = db.upsert_meeting(
-                        user_id=user["id"],
-                        external_id=f"gdrive-{fid}",
-                        title=clean_title,
-                        meeting_date=mdate,
-                        source="google_meet",
-                        drive_file_id=fid,
-                        drive_url=str(f.get("webViewLink") or ""),
-                        transcript_text=text[:120000],
-                        raw_md=text[:120000],
-                        meta={"drive_name": name, "owners": f.get("owners") or []},
-                    )
-                    notes_count += 1
-                    if auto_analyze and not meeting.get("summary_md") and analyzed_count < 3:
-                        try:
-                            generate_meeting_analysis(db, ai, user, meeting)
-                            analyzed_count += 1
-                        except Exception as ai_exc:
-                            warnings.append(f"AI analysis skipped for '{clean_title}': {ai_exc}")
+                notes_count, skipped_count = import_meet_notes(db, client, user, warnings)
             except Exception as exc:
                 warnings.append(f"Drive sync warning: {exc}")
 
+        # summaries: newest meetings without one first, a few per run (each is one AI call); the rest next run,
+        # so a backlog drains steadily instead of only the first 3 ever being summarised
+        if auto_analyze:
+            todo = [m for m in db.list_meetings(user["id"], limit=400) if not m.get("summary_md") and m.get("has_transcript")]
+            for m in todo[:MAX_ANALYZE_PER_RUN]:
+                full = db.get_meeting(user["id"], m["id"]) or m
+                try:
+                    generate_meeting_analysis(db, ai, user, full)
+                    analyzed_count += 1
+                except Exception as ai_exc:
+                    warnings.append(f"AI analysis skipped for '{m.get('title')}': {ai_exc}")
+                    break   # no AI configured / limit reached: don't try every meeting
+
+        context_count = 0
+        try:
+            context_count = enrich_recent_meetings(db, box, settings, ai, user)
+        except Exception as exc:
+            warnings.append(f"Email & files context skipped: {exc}")
+
         result = {
+            "meeting_context_gathered": context_count,
             "calendar_events_synced": cal_count,
             "meet_notes_synced": notes_count,
+            "meet_notes_unchanged": skipped_count,
             "meetings_analyzed": analyzed_count,
             "warnings": warnings,
         }
@@ -346,3 +481,74 @@ def seed_demo_data(db: Database, user: dict[str, Any]) -> dict[str, Any]:
     )
 
     return {"meetings": 2, "projects": 2, "actions": len(actions_seed), "calendar_events": 2}
+
+
+# ---------- background sync (the desktop app's every-5-minutes service, for every signed-in user) ----------
+
+def _job_age_min(job: dict[str, Any] | None) -> float | None:
+    if not job:
+        return None
+    try:
+        t = dt.datetime.fromisoformat(str(job.get("finished_at") or job.get("started_at") or job.get("created_at")))
+    except (TypeError, ValueError):
+        return None
+    t = t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+    return (dt.datetime.now(dt.timezone.utc) - t).total_seconds() / 60
+
+
+def sync_due(db: Database, user_id: str, interval_min: int) -> bool:
+    """True when the user wasn't synced in the last interval and no sync is running (a stuck one counts after 20 min)."""
+    last = db.last_job(user_id, "google_sync")
+    age = _job_age_min(last)
+    if age is None:
+        return True
+    if last and last.get("status") == "running":
+        return age > 20
+    return age >= interval_min
+
+
+def background_vault(db: Database, box: SecretBox, settings: Settings, user: dict[str, Any]):
+    """(ok, vault) for writing this user's data without a browser. Strict Zero-Trust users can't be synced in the
+    background (their key only exists in their browser): ok=False. Users whose key lives in their Drive
+    appDataFolder get it from there (fetch only, never created). Users without a vault: (True, None)."""
+    from saas.vault import UserVault, VaultError, get_or_create_drive_dek
+    us = user.get("settings") or {}
+    if isinstance(us.get("zk_vault_envelope"), dict) and us.get("zk_strict"):
+        return False, None
+    token, scopes = get_valid_access_token(db, box, settings, user["id"])
+    if not token:
+        return False, None
+    if not any("drive.appdata" in s for s in scopes):
+        return True, None
+    try:
+        dek, _ = get_or_create_drive_dek(token, create=False)
+    except VaultError:
+        return False, None   # key not reachable now: writing without it would leave data unencrypted
+    return True, UserVault(dek, user["id"], custody="google_drive_appdata")
+
+
+def sync_all_users(db: Database, box: SecretBox, settings: Settings, max_users: int = 50) -> dict[str, Any]:
+    """Sync every user with Google connected whose last sync is older than settings.sync_interval_minutes."""
+    from saas.vault import use_vault
+    out = {"checked": 0, "synced": 0, "skipped_strict": 0, "not_due": 0, "errors": 0}
+    for uid in db.google_user_ids():
+        if out["synced"] >= max_users:
+            break
+        out["checked"] += 1
+        if not sync_due(db, uid, settings.sync_interval_minutes):
+            out["not_due"] += 1
+            continue
+        user = db.get_user(uid)
+        if not user:
+            continue
+        try:
+            ok, vault = background_vault(db, box, settings, user)
+            if not ok:
+                out["skipped_strict"] += 1
+                continue
+            with use_vault(vault):
+                sync_google_workspace(db, box, settings, AIEngine(db, box, settings), user, True)
+            out["synced"] += 1
+        except Exception:
+            out["errors"] += 1
+    return out

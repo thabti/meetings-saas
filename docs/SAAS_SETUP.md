@@ -129,3 +129,32 @@ After the first deploy:
 2. Update `APP_BASE_URL` in `deploy/saas.env` to that URL and set `ALLOW_DEV_LOGIN=false`.
 3. Add `https://meetings-saas-xxxx.a.run.app/auth/google/callback` to your Google OAuth Client's **Authorized redirect URIs**.
 4. Re-run `./deploy/cloudrun/deploy-saas.sh`.
+
+## Background sync (meetings arrive on their own)
+
+The desktop app checks for new meetings every 5 minutes. The cloud app does the same in three ways:
+
+1. **While the dashboard is open**, it syncs quietly every 10 minutes and when you come back to the tab.
+2. **Cloud Scheduler → `/internal/cron/sync`** (Cloud Run): syncs every user with Google connected whose last sync is
+   older than `SYNC_INTERVAL_MINUTES` (default 10), even when nobody has the page open.
+   ```bash
+   CRON_SECRET=$(openssl rand -hex 24)
+   printf %s "$CRON_SECRET" | gcloud secrets create meetings-saas-cron-secret --data-file=-
+   gcloud run services update meetings-saas --region "$REGION" \
+     --update-secrets=CRON_SECRET=meetings-saas-cron-secret:latest
+   gcloud scheduler jobs create http meetings-saas-sync --location "$REGION" \
+     --schedule="*/10 * * * *" --http-method=POST --attempt-deadline=900s \
+     --uri="$APP_BASE_URL/internal/cron/sync" --headers="X-Cron-Secret=$CRON_SECRET"
+   ```
+   Without `CRON_SECRET` the endpoint answers 404.
+3. **Always-on hosts** (docker-compose, a VM): set `AUTO_SYNC_MINUTES=10` instead of a scheduler.
+
+Each sync: Calendar (every page; 60 days back on the first run), Google Meet notes and transcripts from Drive (every
+page, shortcuts and shared drives; 120 days back on the first run, then docs changed in the last 21 days; unchanged
+docs are skipped), each note's start time from its Drive name and its calendar event (attendees, end time), AI
+summaries for up to 4 meetings per run (newest first, so a backlog drains), then email, files and attachments for
+recent meetings.
+
+**Zero-Trust:** background sync unlocks a user's vault key from their Drive appDataFolder (fetch only, never created)
+so data stays encrypted. Strict Zero-Trust accounts (passphrase key held only in the browser) are not synced in the
+background: they sync while the dashboard is open.

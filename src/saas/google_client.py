@@ -33,6 +33,73 @@ def _parse_iso(value: str | None) -> dt.datetime | None:
         return None
 
 
+def thread_url(thread_id: str) -> str:
+    return f"https://mail.google.com/mail/u/0/#all/{thread_id}"
+
+
+def thread_id_from_url(url: str) -> str:
+    """The Gmail thread/message id at the end of a mail.google.com link ('' if none)."""
+    m = re.search(r"mail\.google\.com/mail/u/\d+/?#[\w-]+/(?:[\w-]+/)*([A-Za-z0-9]{10,})\s*$", url or "")
+    return m.group(1) if m else ""
+
+
+def _b64(data: str) -> bytes:
+    import base64
+    data = data.replace("-", "+").replace("_", "/")
+    return base64.b64decode(data + "=" * (-len(data) % 4))
+
+
+def _walk_parts(part: dict[str, Any]):
+    yield part
+    for p in part.get("parts") or []:
+        yield from _walk_parts(p)
+
+
+def html_to_text(html_text: str) -> str:
+    import html as _html
+    t = re.sub(r"(?is)<(script|style|head)[^>]*>.*?</\1>", " ", html_text)
+    t = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>|</h\d>", "\n", t)
+    t = re.sub(r"(?i)<a\s[^>]*href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", lambda m: f"{m.group(2)} {m.group(1)}" if m.group(1).startswith("http") else m.group(2), t)
+    t = _html.unescape(re.sub(r"<[^>]+>", "", t))
+    return re.sub(r"\n[ \t]*\n[\s]*", "\n\n", re.sub(r"[ \t\xa0]+", " ", t)).strip()
+
+
+def parse_gmail_message(msg: dict[str, Any]) -> dict[str, Any]:
+    """One Gmail API message (format=full) -> {id, from, to, cc, date, subject, body, url, attachments}."""
+    payload = msg.get("payload") or {}
+    headers = {h["name"].lower(): h["value"] for h in payload.get("headers") or [] if isinstance(h, dict) and h.get("name")}
+    plain, html_body, atts = "", "", []
+    for p in _walk_parts(payload):
+        mime = str(p.get("mimeType") or "")
+        body = p.get("body") or {}
+        if p.get("filename"):
+            atts.append({"filename": p["filename"], "mime": mime, "mimeType": mime, "size_bytes": int(body.get("size") or 0),
+                         "size": _human_size(int(body.get("size") or 0)), "part_id": str(p.get("partId") or ""),
+                         "message_id": msg.get("id") or ""})
+        elif mime == "text/plain" and body.get("data") and not plain:
+            plain = _b64(body["data"]).decode("utf-8", "replace")
+        elif mime == "text/html" and body.get("data") and not html_body:
+            html_body = _b64(body["data"]).decode("utf-8", "replace")
+    text = plain or (html_to_text(html_body) if html_body else msg.get("snippet") or "")
+    return {
+        "id": msg.get("id") or "",
+        "thread_id": msg.get("threadId") or "",
+        "from": headers.get("from", ""),
+        "to": headers.get("to", ""),
+        "cc": headers.get("cc", ""),
+        "date": headers.get("date", ""),
+        "subject": headers.get("subject", ""),
+        "snippet": msg.get("snippet") or "",
+        "body": text[:60000],
+        "url": thread_url(msg.get("threadId") or msg.get("id") or ""),
+        "attachments": atts,
+    }
+
+
+def _human_size(n: int) -> str:
+    return "" if not n else f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{max(1, round(n / 1e3))} KB"
+
+
 class GoogleWorkspaceClient:
     """Per-user authenticated Google Workspace REST client."""
 
@@ -57,24 +124,26 @@ class GoogleWorkspaceClient:
         self,
         days_back: int = 7,
         days_ahead: int = 14,
-        max_results: int = 60,
+        max_results: int = 1000,
         calendar_id: str = "primary",
     ) -> list[dict[str, Any]]:
         now = dt.datetime.now(dt.timezone.utc)
         time_min = (now - dt.timedelta(days=days_back)).isoformat()
         time_max = (now + dt.timedelta(days=days_ahead)).isoformat()
-        data = self._get(
-            f"{CALENDAR_API}/calendars/{calendar_id}/events",
-            params={
-                "timeMin": time_min,
-                "timeMax": time_max,
-                "singleEvents": "true",
-                "orderBy": "startTime",
-                "maxResults": max_results,
-            },
-        )
+        items: list[dict[str, Any]] = []
+        token = ""
+        for _ in range(10):   # every page (250 each), not just the first
+            params = {"timeMin": time_min, "timeMax": time_max, "singleEvents": "true", "orderBy": "startTime",
+                      "maxResults": min(250, max_results)}
+            if token:
+                params["pageToken"] = token
+            data = self._get(f"{CALENDAR_API}/calendars/{calendar_id}/events", params=params)
+            items.extend(data.get("items") or [])
+            token = data.get("nextPageToken") or ""
+            if not token or len(items) >= max_results:
+                break
         events: list[dict[str, Any]] = []
-        for item in data.get("items") or []:
+        for item in items[:max_results]:
             if item.get("status") == "cancelled":
                 continue
             start_obj = item.get("start") or {}
@@ -116,25 +185,46 @@ class GoogleWorkspaceClient:
 
     # ---------- Drive (Google Meet "Notes by Gemini" & Docs) ----------
 
-    def find_meet_notes(self, days: int = 45, limit: int = 25) -> list[dict[str, Any]]:
+    def find_meet_notes(self, days: int = 45, limit: int = 400) -> list[dict[str, Any]]:
+        """Every Meet notes / transcript doc changed in the last `days`, newest first, across all pages (like the
+        desktop app: 100 per page). Shortcuts are resolved to the doc they point at; duplicates removed."""
         since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
         q = (
-            "trashed = false and mimeType = 'application/vnd.google-apps.document' "
-            f"and modifiedTime >= '{since}' "
+            "trashed = false and modifiedTime >= '" + since + "' "
+            "and (mimeType = 'application/vnd.google-apps.document' or mimeType = 'application/vnd.google-apps.shortcut') "
             "and (name contains 'Notes by Gemini' or name contains 'Meeting notes' or name contains 'Transcript')"
         )
-        data = self._get(
-            f"{DRIVE_API}/files",
-            params={
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        token = ""
+        for _ in range(20):
+            params = {
                 "q": q,
                 "orderBy": "modifiedTime desc",
-                "pageSize": limit,
-                "fields": "files(id,name,createdTime,modifiedTime,webViewLink,owners(displayName,emailAddress))",
+                "pageSize": 100,
+                "fields": "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,webViewLink,"
+                          "shortcutDetails(targetId,targetMimeType),owners(displayName,emailAddress))",
                 "supportsAllDrives": "true",
                 "includeItemsFromAllDrives": "true",
-            },
-        )
-        return list(data.get("files") or [])
+                "corpora": "allDrives",
+            }
+            if token:
+                params["pageToken"] = token
+            data = self._get(f"{DRIVE_API}/files", params=params)
+            for f in data.get("files") or []:
+                sc = f.get("shortcutDetails") or {}
+                if f.get("mimeType") == "application/vnd.google-apps.shortcut":
+                    if sc.get("targetMimeType") != "application/vnd.google-apps.document" or not sc.get("targetId"):
+                        continue
+                    f = {**f, "id": sc["targetId"], "webViewLink": f"https://docs.google.com/document/d/{sc['targetId']}/edit"}
+                if f["id"] in seen:
+                    continue
+                seen.add(f["id"])
+                out.append(f)
+            token = data.get("nextPageToken") or ""
+            if not token or len(out) >= limit:
+                break
+        return out[:limit]
 
     def export_doc_text(self, file_id: str) -> str:
         resp = httpx.get(
@@ -193,9 +283,71 @@ class GoogleWorkspaceClient:
                 "to": headers.get("to") or "",
                 "date": headers.get("date") or "",
                 "snippet": detail.get("snippet") or "",
-                "url": f"https://mail.google.com/mail/u/0/#inbox/{detail.get('threadId') or mid}",
+                "url": thread_url(detail.get("threadId") or mid),
             })
         return out
+
+    def search_thread_ids(self, query: str, limit: int = 8) -> list[str]:
+        """Thread ids for a Gmail search (newest first, unique)."""
+        q = query.strip()
+        if not q:
+            return []
+        listing = self._get(f"{GMAIL_API}/threads", params={"q": q, "maxResults": limit})
+        return [t["id"] for t in (listing.get("threads") or []) if t.get("id")][:limit]
+
+    def get_thread(self, thread_id: str) -> dict[str, Any]:
+        """A whole Gmail thread, read-only: every message with headers, plain-text body and attachment list."""
+        data = self._get(f"{GMAIL_API}/threads/{thread_id}", params={"format": "full"})
+        messages = [parse_gmail_message(m) for m in data.get("messages") or []]
+        return {
+            "thread_id": data.get("id") or thread_id,
+            "subject": next((m["subject"] for m in messages if m["subject"]), "(no subject)"),
+            "thread_url": thread_url(data.get("id") or thread_id),
+            "messages": messages,
+        }
+
+    def get_attachment(self, message_id: str, part_id: str) -> tuple[bytes, str, str]:
+        """(bytes, filename, mime) of one attachment. Looked up by partId, which (unlike attachmentId) is stable."""
+        msg = self._get(f"{GMAIL_API}/messages/{message_id}", params={"format": "full"})
+        part = next((p for p in _walk_parts(msg.get("payload") or {}) if str(p.get("partId")) == str(part_id)), None)
+        if not part:
+            raise GoogleAPIError("Attachment not found in this email")
+        body = part.get("body") or {}
+        raw = body.get("data")
+        if not raw and body.get("attachmentId"):
+            raw = self._get(f"{GMAIL_API}/messages/{message_id}/attachments/{body['attachmentId']}").get("data")
+        return _b64(raw or ""), str(part.get("filename") or "attachment"), str(part.get("mimeType") or "application/octet-stream")
+
+    # ---------- Drive files ----------
+
+    def drive_file(self, file_id: str) -> dict[str, Any]:
+        return self._get(
+            f"{DRIVE_API}/files/{file_id}",
+            params={"fields": "id,name,mimeType,size,modifiedTime,webViewLink,owners(displayName,emailAddress)",
+                    "supportsAllDrives": "true"},
+        )
+
+    def drive_bytes(self, file_id: str, mime: str, max_bytes: int = 15_000_000) -> tuple[bytes, str]:
+        """(content, mime) of a Drive file. Google Docs/Sheets/Slides are exported (text, CSV, text); other files downloaded."""
+        export = {
+            "application/vnd.google-apps.document": "text/plain",
+            "application/vnd.google-apps.spreadsheet": "text/csv",
+            "application/vnd.google-apps.presentation": "text/plain",
+        }.get(mime)
+        if mime.startswith("application/vnd.google-apps.") and not export:
+            return b"", mime
+        url = f"{DRIVE_API}/files/{file_id}/export" if export else f"{DRIVE_API}/files/{file_id}"
+        params = {"mimeType": export} if export else {"alt": "media", "supportsAllDrives": "true"}
+        with httpx.stream("GET", url, headers={"Authorization": f"Bearer {self.access_token}"}, params=params,
+                          timeout=self.timeout) as resp:
+            if resp.status_code >= 400:
+                raise GoogleAPIError(f"Drive download failed ({resp.status_code})")
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > max_bytes:
+                    raise GoogleAPIError("File too large to read")
+        return bytes(buf), export or mime
 
     # ---------- Tasks ----------
 
