@@ -227,10 +227,26 @@ async function transcribeWav(wavPath, modelPath) {
   });
 }
 
+function installWhisperRuntime() {
+  return new Promise((resolve) => {
+    const brew = fs.existsSync('/opt/homebrew/bin/brew')
+      ? '/opt/homebrew/bin/brew'
+      : (fs.existsSync('/usr/local/bin/brew') ? '/usr/local/bin/brew' : '');
+    if (!brew) {
+      return resolve({ ok: false, error: 'Homebrew is not installed on this Mac yet. Visit https://brew.sh to install it in one step.' });
+    }
+    execFile(brew, ['install', 'whisper-cpp'], { encoding: 'utf8', timeout: 10 * 60 * 1000 }, (err, _stdout, stderr) => {
+      if (err) return resolve({ ok: false, error: (stderr || err.message || 'Install failed').slice(0, 240) });
+      resolve({ ok: true });
+    });
+  });
+}
+
 module.exports = {
   MODELS,
   detectAnarlogInstallation,
   checkWhisperInstalled,
+  installWhisperRuntime,
   listModels,
   downloadModel,
   deleteModel,

@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('meetingsTray', {
 
   // Local Whisper model manager
   getModels: () => ipcRenderer.invoke('get-models'),
+  installWhisper: () => ipcRenderer.invoke('install-whisper'),
   downloadModel: (modelId) => ipcRenderer.invoke('download-model', modelId),
   selectModel: (modelId) => ipcRenderer.invoke('select-model', modelId),
   deleteModel: (modelId) => ipcRenderer.invoke('delete-model', modelId),

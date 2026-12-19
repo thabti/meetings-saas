@@ -30,7 +30,13 @@
 } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); }
-body { color: var(--text); font: 15px/1.6 Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+body {
+  color: var(--text);
+  font: 15px/1.6 Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background-image: radial-gradient(ellipse 85% 360px at 50% -110px, color-mix(in srgb, var(--accent) 9%, transparent), transparent);
+  background-repeat: no-repeat;
+}
 button { font: inherit; color: inherit; cursor: pointer; }
 a { color: inherit; }
 code, .mono { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -38,28 +44,53 @@ code { background: var(--soft); border: 1px solid var(--line-2); border-radius: 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 [hidden] { display: none !important; }
 
-.wrap { max-width: 680px; margin: 0 auto; padding: 28px 16px 64px; }
-header { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; margin-bottom: 22px; }
-header img { width: 26px; height: 26px; }
+.wrap { max-width: 740px; margin: 0 auto; padding: 30px 18px 72px; }
+header { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15.5px; margin-bottom: 22px; }
+header img { width: 28px; height: 28px; }
 header .sp { flex: 1; }
 header .muted { font-weight: 400; font-size: 13px; }
 
-.inst { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin-bottom: 18px; }
-.inst img { width: 34px; height: 34px; border-radius: 8px; flex: none; }
-.inst > div { flex: 1; min-width: 0; font-size: 13px; }
-.inst > div b { display: block; font-size: 13.5px; }
-.inst > div span { color: var(--muted); }
+.inst { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); border-radius: 13px; background: linear-gradient(135deg, var(--surface), color-mix(in srgb, var(--accent) 4%, var(--soft))); margin-bottom: 20px; box-shadow: 0 4px 16px -12px rgba(40,30,10,.16); flex-wrap: wrap; }
+.inst img { width: 36px; height: 36px; border-radius: 9px; flex: none; box-shadow: 0 2px 6px rgba(0,0,0,.1); }
+.inst > div { flex: 1; min-width: 210px; font-size: 13px; line-height: 1.45; }
+.inst > div b { display: block; font-size: 13.5px; color: var(--text); }
+.inst > div span { color: var(--text-2); }
+.inst-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-.prog { list-style: none; margin: 0 0 22px; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.prog { list-style: none; margin: 0 0 22px; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
 .prog li { min-width: 0; }
-.prog button { width: 100%; background: none; border: 0; padding: 0; text-align: left; color: var(--muted); font-size: 12px; font-weight: 500; }
-.prog button::before { content: ''; display: block; height: 4px; border-radius: 3px; background: var(--soft-2); margin-bottom: 7px; transition: background .2s; }
-.prog .done button::before { background: var(--text-2); }
-.prog .on button { color: var(--text); }
+.prog button { width: 100%; background: none; border: 0; padding: 0; text-align: left; color: var(--muted); font-size: 11.5px; font-weight: 500; transition: color .15s; }
+.prog button::before { content: ''; display: block; height: 5px; border-radius: 99px; background: var(--soft-2); margin-bottom: 7px; transition: background .2s, transform .2s; }
+.prog .done button::before { background: var(--green); }
+.prog .done button { color: var(--text-2); }
+.prog .on button { color: var(--text); font-weight: 650; }
 .prog .on button::before { background: var(--accent); }
 .prog .lbl { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 28px 28px 24px; box-shadow: var(--shadow); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 32px 32px 26px; box-shadow: var(--shadow); }
+@media (max-width: 600px) { .card { padding: 22px 18px 20px; } }
+.card > section { animation: stepIn .22s ease; }
+@keyframes stepIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.fgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 0 0 18px; }
+@media (max-width: 580px) { .fgrid { grid-template-columns: 1fr; } }
+.fcard { border: 1px solid var(--line-2); border-radius: 12px; padding: 13px 14px; background: var(--soft); display: flex; gap: 11px; align-items: flex-start; }
+.fico { width: 32px; height: 32px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; flex: none; color: var(--accent); }
+.fico svg { width: 17px; height: 17px; }
+.fcard b { display: block; font-size: 13.5px; line-height: 1.3; margin-bottom: 2px; color: var(--text); }
+.fcard span { font-size: 12.5px; color: var(--text-2); line-height: 1.45; display: block; }
+
+.app-pair { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 16px 0 18px; }
+@media (max-width: 600px) { .app-pair { grid-template-columns: 1fr; } }
+.app-card { border: 1px solid var(--line); border-radius: 13px; padding: 16px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; transition: border-color .15s, box-shadow .15s; }
+.app-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 8px 22px -16px rgba(40,30,10,.22); }
+.app-card-hd { display: flex; align-items: center; gap: 10px; }
+.app-card-hd img { width: 34px; height: 34px; border-radius: 9px; flex: none; }
+.app-card-hd .tray-ico { width: 34px; height: 34px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line); display: grid; place-items: center; color: var(--accent); flex: none; }
+.app-card-hd .tray-ico svg { width: 18px; height: 18px; }
+.app-card h3 { margin: 0; font-size: 14.5px; line-height: 1.25; }
+.app-card p { margin: 0; font-size: 12.5px; color: var(--text-2); line-height: 1.48; flex: 1; }
+.app-card .acts { margin-top: 4px; }
 .kicker { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 6px; }
 h1 { font-size: 24px; line-height: 1.25; margin: 0 0 8px; letter-spacing: -.01em; outline: none; }
 h2 { font-size: 15.5px; margin: 0 0 4px; }
@@ -176,11 +207,17 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
     <a class="btn sm" href="/" id="hdrBack">← Dashboard</a>
   </header>
 
-  <div class="inst" id="inst" role="region" aria-label="Install the app">
+  <div class="inst" id="inst" role="region" aria-label="Recommended companion apps">
     <img src="/icons/128.png" alt="">
-    <div><b>Install Meetings as a desktop app</b><span>Its own window, Dock icon, and offline meeting cache.</span></div>
-    <a class="btn primary sm" href="/install" target="_blank">Install…</a>
-    <button class="btn sm" type="button" id="instNo">Not now</button>
+    <div>
+      <b>Recommended: Install the Chrome App + Mac Tray Companion</b>
+      <span>Use the <b>Meetings Chrome App</b> as your dedicated desktop window alongside the <b>Mac Menu-Bar Tray</b> for automatic bot-free recording &amp; Anarlog/Granola sync.</span>
+    </div>
+    <div class="inst-acts">
+      <a class="btn primary sm" href="/install" target="_blank">Install Chrome App…</a>
+      <a class="btn sm" href="/download/mac-tray">Download Mac Tray (.dmg)</a>
+      <button class="btn sm" type="button" id="instNo" aria-label="Dismiss">×</button>
+    </div>
   </div>
 
   <nav aria-label="Setup steps">
@@ -193,13 +230,24 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
       <p class="kicker">Step 1 of 7</p>
       <h1 id="h-welcome" tabindex="-1">Welcome to Meetings</h1>
       <p class="lead">Your meeting notes, turned into a Zero-Trust cloud workspace you can act on from anywhere.</p>
-      <ul class="plain">
-        <li>Syncs your Google Calendar, Meet “Notes by Gemini” from Drive, and Gmail context automatically.</li>
-        <li>Summarises each meeting with your own AI key (Claude Opus 5.5, OpenAI, OpenRouter, or Gemini), extracts actions &amp; decisions, and builds prep briefs.</li>
-        <li>Keeps a searchable timeline, project portfolio, annotations, and Ask Q&amp;A across all your meetings.</li>
-        <li>Understands what meetings are <i>about</i>: search finds ideas, not just exact words, and a <b>Mind Map</b> links related meetings, people and projects automatically.</li>
-        <li>Optional <b>Mac menu-bar app</b> records calls without a bot, transcribes them on your Mac, and deletes the audio afterwards.</li>
-      </ul>
+      <div class="fgrid">
+        <div class="fcard">
+          <div class="fico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <div><b>Strict Zero-Trust Vault</b><span>AES-256-GCM encryption with keys only you hold — nothing is readable from our side.</span></div>
+        </div>
+        <div class="fcard">
+          <div class="fico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></div>
+          <div><b>Google Workspace Sync</b><span>Pulls Calendar events, Meet “Notes by Gemini” from Drive, and Gmail thread context.</span></div>
+        </div>
+        <div class="fcard">
+          <div class="fico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M9.6 10.2 6.6 7.4M14.4 10.2l3-2.8M9.6 13.8l-3 2.8M14.4 13.8l3 2.8"/></svg></div>
+          <div><b>Semantic Mind Map &amp; AI</b><span>Summaries, actions &amp; decisions with BYOK AI — plus vector search that links ideas automatically.</span></div>
+        </div>
+        <div class="fcard">
+          <div class="fico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></div>
+          <div><b>Bot-Free Mac Tray App</b><span>Records calls locally with Whisper on Apple Silicon, deletes raw audio, and syncs Anarlog &amp; Granola.</span></div>
+        </div>
+      </div>
       <p class="tip">Setup takes about 3 minutes. Only your name is required; everything else can be skipped and finished later in <b>Settings</b>.</p>
       <div class="note"><b>🔒 Zero-Trust by design — nothing is readable from our side.</b> We never hold your encryption key and we can never read your meetings, transcripts, emails, actions, or AI keys. Every sensitive field in our database is encrypted with <b>AES-256-GCM</b> using a 256-bit key that only you control.</div>
     </section>
@@ -336,13 +384,15 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
             <div class="md">99 languages (Arabic, French, EN…) · Best accuracy on M1–M4</div>
           </button>
         </div>
+        <div class="acts" style="margin-top:12px">
+          <a class="btn primary sm" href="/download/mac-tray">Download Meetings Sync for Mac (.dmg)</a>
+        </div>
         <div class="note" style="margin-top:10px">
-          <b>What to expect when installing the Mac Tray App:</b>
+          <b>Simple 3-step install — no terminal required:</b>
           <ol class="msteps">
-            <li>Install the one-time local Metal runtime: <code>brew install whisper-cpp</code></li>
-            <li>Run <code>cd desktop/meetings-tray &amp;&amp; npm install &amp;&amp; npm start</code> (or open the <code>.dmg</code>) and click <b>Sign in with Google</b>.</li>
-            <li>Allow macOS <b>Microphone</b> and <b>Screen &amp; System Audio</b> permissions when prompted (no bots join your calls).</li>
-            <li>Open the <b>Local Models</b> tab in the tray app and click <b>Download</b> on your chosen model — or if you already have <b>Anarlog</b> installed, Meetings Sync reuses its models &amp; recordings automatically!</li>
+            <li>Click <b>Download Meetings Sync for Mac (.dmg)</b> above and drag <b>Meetings Sync</b> into Applications.</li>
+            <li>Open it from your Mac’s top menu bar and click <b>Sign in with Google</b> — it connects to your workspace automatically.</li>
+            <li>Allow macOS <b>Microphone</b> and <b>System Audio</b> access, then click <b>Download</b> on your chosen model in the <b>Local Models</b> tab (or if you already have <b>Anarlog</b>, it reuses your models &amp; recordings automatically).</li>
           </ol>
         </div>
         <details class="howit">
@@ -426,14 +476,45 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
     <section data-step="done" aria-labelledby="h-done" hidden>
       <p class="kicker">Step 7 of 7</p>
       <h1 id="h-done" tabindex="-1">You’re all set</h1>
-      <p class="lead">Here is your workspace summary. You can revisit <span class="mono">/setup</span> or <b>Settings</b> at any time.</p>
+      <p class="lead">Here is your workspace summary. For the best daily experience, we recommend installing <b>both</b> companion apps below.</p>
       <dl class="sum" id="summary"></dl>
+
+      <div class="app-pair">
+        <div class="app-card">
+          <div class="app-card-hd">
+            <img src="/icons/128.png" alt="">
+            <div>
+              <h3>Meetings App</h3>
+              <span class="pill ok">Chrome / Edge App</span>
+            </div>
+          </div>
+          <p>Runs your Meetings dashboard in its own clean desktop window with a Dock icon, ⌘Tab entry, open-action badge, and offline cache.</p>
+          <div class="acts">
+            <a class="btn primary sm" href="/install" target="_blank">Install Chrome App…</a>
+          </div>
+        </div>
+        <div class="app-card">
+          <div class="app-card-hd">
+            <div class="tray-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg></div>
+            <div>
+              <h3>Meetings Sync Tray</h3>
+              <span class="pill">macOS Menu Bar</span>
+            </div>
+          </div>
+          <p>Sits in your Mac’s top bar alongside the Chrome App. Auto-detects calls, records privately with local Whisper, and imports Anarlog &amp; Granola.</p>
+          <div class="acts">
+            <a class="btn primary sm" href="/download/mac-tray">Download for Mac (.dmg)</a>
+            <button class="btn sm" type="button" id="doneOpenSources">Pick model</button>
+          </div>
+        </div>
+      </div>
+
       <div class="box soft">
         <h2>What happens next</h2>
         <ul class="plain" style="margin:6px 0 0">
           <li>New meetings are summarised automatically, with actions and decisions pulled out for you.</li>
           <li>Each meeting gets a meaning fingerprint, so search and Ask match ideas, not only exact words. Related meetings are linked in the <b>Mind Map</b>.</li>
-          <li>Want to sync from your Mac? Create a personal sync token in <b>Settings → Sync &amp; MCP</b> for the tray app or the <code>meetings-sync</code> CLI.</li>
+          <li>In the Mac Tray App, click <b>Sign in with Google</b> — it connects automatically without copying any tokens.</li>
         </ul>
       </div>
       <div class="note"><b>🔒 Zero-Trust guarantee:</b> We never hold your encryption key and nothing in our database is ever readable from our side. All meetings, transcripts, actions, and AI keys are encrypted with AES-256-GCM using keys only you control.</div>
@@ -589,6 +670,21 @@ $('#prog').addEventListener('click', e => {
 $('#back').addEventListener('click', () => { if (step > 0) { step--; renderProg(); } });
 $('#skip').addEventListener('click', () => { if (step < STEPS.length - 1) { step++; renderProg(); } });
 $('#instNo').addEventListener('click', () => { $('#inst').hidden = true; });
+$('#instTrayGo')?.addEventListener('click', () => {
+  const i = STEPS.findIndex(s => s.id === 'sources');
+  if (i >= 0) { step = i; renderProg(); }
+});
+$('#doneOpenSources')?.addEventListener('click', () => {
+  const i = STEPS.findIndex(s => s.id === 'sources');
+  if (i >= 0) { step = i; renderProg(); }
+});
+$('#doneCopyTray')?.addEventListener('click', (ev) => {
+  const cmd = 'brew install whisper-cpp && cd desktop/meetings-tray && npm install && npm start';
+  navigator.clipboard?.writeText(cmd);
+  const b = ev.currentTarget;
+  b.textContent = 'Copied command ✓';
+  setTimeout(() => { b.textContent = 'Copy Mac Tray setup'; }, 2000);
+});
 
 $('#next').addEventListener('click', async () => {
   const cur = STEPS[step].id;

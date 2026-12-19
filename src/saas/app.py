@@ -1054,6 +1054,24 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         base = cfg.app_base_url or str(request.base_url).rstrip("/")
         return PlainTextResponse(render_install_script(base), media_type="text/x-shellscript; charset=utf-8")
 
+    @app.get("/download/mac-tray")
+    def download_mac_tray():
+        if cfg.mac_tray_dmg_url:
+            return RedirectResponse(url=cfg.mac_tray_dmg_url, status_code=302)
+        dist_dir = Path(__file__).resolve().parents[2] / "desktop" / "meetings-tray" / "dist"
+        if dist_dir.exists():
+            dmgs = sorted(dist_dir.glob("*.dmg"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if dmgs:
+                return FileResponse(
+                    dmgs[0],
+                    media_type="application/x-apple-diskimage",
+                    filename="Meetings-Sync-macOS.dmg",
+                )
+        return RedirectResponse(
+            url="https://github.com/thabti/meetings-saas/releases/latest/download/Meetings-Sync-macOS.dmg",
+            status_code=302,
+        )
+
     @app.get("/api/tokens")
     def list_tokens(
         user: dict[str, Any] = Depends(require_user),

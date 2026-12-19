@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { MeetingDetector } = require('./detector');
-const { detectAnarlogInstallation, checkWhisperInstalled, listModels, downloadModel, deleteModel, transcribeWav } = require('./transcriber');
+const { detectAnarlogInstallation, checkWhisperInstalled, installWhisperRuntime, listModels, downloadModel, deleteModel, transcribeWav } = require('./transcriber');
 
 const HOME = os.homedir();
 const DEFAULT_SOURCES = [
@@ -479,6 +479,14 @@ ipcMain.handle('get-models', async () => {
   const cfg = getConfig();
   const runtime = await checkWhisperInstalled();
   return { runtime, models: listModels(modelsDir(), cfg.activeModel) };
+});
+
+ipcMain.handle('install-whisper', async () => {
+  addLog('Installing local Whisper engine…');
+  const res = await installWhisperRuntime();
+  if (res.ok) addLog('✓ Local Whisper engine installed');
+  else addLog(`Whisper install: ${res.error}`);
+  return res;
 });
 
 ipcMain.handle('download-model', async (_e, modelId) => {

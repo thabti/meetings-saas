@@ -1250,8 +1250,6 @@ mark.hl { cursor: pointer; }
 .pgr span { margin-right: 6px; } .pgr button { width: 24px; height: 24px; border-radius: 6px; color: var(--text-2); display: grid; place-items: center; } .pgr button:hover:not(:disabled) { background: var(--soft-2); color: var(--text); } .pgr button:disabled { opacity: .35; cursor: default; }
 
 /* ---------- Cloud SaaS Visual Identity, Calendar, Sidebar & Settings Overhaul ---------- */
-:root { --side-w: 306px; --hour: 42px; }
-.side { width: var(--side-w); padding: 16px 14px; }
 
 /* Sidebar & Icons */
 .top { width: 232px; }
@@ -1285,30 +1283,6 @@ mark.hl { cursor: pointer; }
 .askbar { border-radius: 13px; padding: 8px 10px; box-shadow: 0 4px 16px -10px rgba(30,24,10,.14); }
 .askbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
 
-/* Calendar Overhaul (Day / Week / Month + Empty State) */
-.cal-month-lbl { font-size: 12.5px; font-weight: 600; color: var(--text-2); margin: 4px 0 6px; letter-spacing: -0.01em; }
-.cal-day-hd { display: flex; align-items: center; gap: 6px; padding: 6px 8px; margin: 6px 0 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-2); font-size: 12.5px; font-weight: 600; color: var(--text); }
-.cal-day-hd > span:first-of-type { flex: 1; text-align: center; }
-.cal-cnt { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--soft); color: var(--muted); font-variant-numeric: tabular-nums; }
-.nav.on { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 600; }
-.nav.on:hover { background: #2c2a26; color: #fff; }
-.strip button.has .dots i { background: var(--accent); opacity: .75; }
-.strip .sel .dots i { background: var(--ink); opacity: 1; }
-.mgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 6px 0 10px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 11px; }
-.mwd { text-align: center; font-size: 10px; font-weight: 600; color: var(--muted); padding: 2px 0 4px; }
-.mcell { position: relative; height: 30px; border-radius: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; color: var(--text); transition: background .1s; }
-.mcell:hover { background: var(--soft); }
-.mcell.out { color: var(--muted); opacity: .45; }
-.mcell.today { color: var(--accent); font-weight: 700; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
-.mcell.sel { background: var(--ink); color: #fff; font-weight: 650; }
-.mcell .mdot { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); position: absolute; bottom: 3px; }
-.mcell.sel .mdot { background: #fff; }
-.ev { box-shadow: 0 1px 3px rgba(20,16,8,.06); transition: transform .1s, box-shadow .1s, border-color .1s; }
-.ev:hover { transform: translateY(-1px); box-shadow: 0 4px 10px -4px rgba(20,16,8,.18); }
-.now::before { content: ''; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-.cal-empty { display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; padding: 22px 14px; margin-top: 8px; border-radius: 11px; background: var(--surface); border: 1px dashed var(--line); color: var(--muted); font-size: 12.5px; }
-.cal-empty svg { width: 24px; height: 24px; opacity: .55; margin-bottom: 2px; }
-.cal-empty b { color: var(--text); font-weight: 600; font-size: 13px; }
 .empty-day-card { max-width: 560px; margin: 48px auto; padding: 36px 28px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 28px -18px rgba(30,24,10,.16); }
 .empty-day-ico { width: 52px; height: 52px; border-radius: 14px; background: var(--soft); border: 1px solid var(--line); color: var(--accent); display: inline-grid; place-items: center; margin-bottom: 14px; }
 .empty-day-ico svg { width: 26px; height: 26px; }
@@ -1548,7 +1522,15 @@ const weekOf = d => addDays(d, -((d.getDay() - WEEK_START + 7) % 7));
 const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, ' ').trim();
 const nowHM = () => { const n = new Date(); return `${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}`; };
 const range = x => x.all_day ? 'All day' : x.start ? `${x.start}${x.end ? '–' + x.end : ''}` : '';
-const ago = t => { if (!t) return ''; const s = (Date.now() - new Date(t)) / 1000; return s < 90 ? 'just now' : s < 3600 ? `${Math.round(s/60)}m ago` : s < 86400 ? `${Math.round(s/3600)}h ago` : fmt(new Date(t), {day:'numeric', month:'short'}); };
+// Absolute dates and times: 2026/12/17 10:58 GMT+04:00 (unambiguous across locales and time zones)
+const p2 = n => String(n).padStart(2, '0');
+const gmt = d => { const o = -d.getTimezoneOffset(), a = Math.abs(o); return `GMT${o < 0 ? '-' : '+'}${p2(Math.floor(a / 60))}:${p2(a % 60)}`; };
+const ymd = d => `${d.getFullYear()}/${p2(d.getMonth() + 1)}/${p2(d.getDate())}`;
+const stamp = t => { if (!t) return ''; const d = t instanceof Date ? t : new Date(t); return isNaN(d) ? '' : `${ymd(d)} ${p2(d.getHours())}:${p2(d.getMinutes())} ${gmt(d)}`; };
+// a meeting or event: "Wed 2026/12/17 10:58–11:30 GMT+04:00"
+const whenOf = x => { const d = pd(x.date); if (x.all_day || !x.start) return `${fmt(d, {weekday: 'short'})} ${ymd(d)}${x.all_day ? ' · All day' : ''}`;
+  return `${fmt(d, {weekday: 'short'})} ${ymd(d)} ${range(x)} ${gmt(new Date(`${x.date}T${x.start}`))}`; };
+const ago = t => { if (!t) return ''; const s = (Date.now() - new Date(t)) / 1000; return s < 90 ? 'just now' : s < 3600 ? `${Math.round(s/60)}m ago` : s < 86400 ? `${Math.round(s/3600)}h ago` : stamp(t); };
 const provName = p => ({codex: 'Codex', antigravity: 'Antigravity', claude: 'Claude', demo: 'Demo data'})[p] || 'Claude';
 const list = a => a && a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
 const key = (m, a) => a.key || (m.id + '::' + a.task);
@@ -1574,6 +1556,7 @@ async function setDone(keys, val) {
 }
 const isMine = a => !!ME && (a.owner || '').toLowerCase().includes(ME.split(' ')[0].toLowerCase());
 try { S.stab = localStorage.getItem('stab') || ''; } catch {}
+if (S.panel === 'month') S.panel = 'day';   // Month view removed: calendar matches the local app again
 const saveUI = () => store('mtg-ui', {homePeriod: S.homePeriod, homePeriodPicked: !!S.homePeriodPicked, panel: S.panel, mine: S.mine, group: S.group, showDone: S.showDone, asrc: S.asrc, asort: S.asort});
 
 /* ---------- data helpers ---------- */
@@ -1788,7 +1771,7 @@ function copyRich(html, text, btn) {
 }
 const toText = html => { const d = document.createElement('div'); d.innerHTML = html.replace(/<li>/g, '<li>• ').replace(/<\/(p|li|h4)>/g, '</$1>\n'); return d.textContent.replace(/\n{3,}/g, '\n\n').trim(); };
 function meetingSummaryForEmail(m, cur) {
-  const when = `${fmt(pd(m.date), {weekday: 'long', month: 'long', day: 'numeric'})}${m.start ? ', ' + range(m) : ''}`;
+  const when = whenOf(m);
   const t = m.tldr;
   const body = t ? `<p><b>${esc(t.headline)}</b></p>${list(t.points)}${t.decisions?.length ? `<p style="margin:10px 0 4px"><b>Decisions</b></p>${list(t.decisions)}` : ''}`
     : cur.summary_html || (cur.fallback ? `<p>${esc(cur.fallback.tldr)}</p>${list(cur.fallback.key_points)}` : '');
@@ -1825,7 +1808,7 @@ function cpContent(kind) {
   if (kind.startsWith('ag:')) { const g = S._agroups?.[+kind.slice(3)]; return g ? actionsListContent([g]) : null; }
   const m = noteById(S.sel?.id); if (!m) return null;
   const cur = (m.sources || []).find(s => s.id === S.src) || (m.sources || [])[0] || m;
-  const when = `${fmt(pd(m.date), {weekday: 'long', month: 'long', day: 'numeric'})}${m.start ? ', ' + range(m) : ''}`;
+  const when = whenOf(m);
   const head = `<h3 style="margin:0 0 4px">${esc(m.title)}</h3><p style="margin:0 0 10px;color:#666">${esc(when)}</p>`;
   const wrap = body => [head + body.replace(/<h4>/g, '<p style="margin:12px 0 4px"><b>').replace(/<\/h4>/g, '</b></p>'), `${m.title}\n${when}\n\n${toText(body)}`, m];
   if (kind === 'all') { const t = m.tldr, c = m.context, open = m.actions.filter(a => !isDone(m, a));
@@ -1966,7 +1949,7 @@ async function aiMarkdown(withTx = true) {
     const desc = String(e.description || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
     const rel = related(e, e.people), carry = rel.slice(0, 2).flatMap(m => m.actions.filter(a => !isDone(m, a)).map(a => ({m, a})));
     const techs = stackFor([e.title, desc, e.brief && JSON.stringify(e.brief), ...((e.context?.context) || []), ...rel.map(meetingText)].join(' '), sumHits(rel));
-    return [mdIntro, mdHead(e.title, `${fmt(pd(e.date), {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'})}${e.start ? ', ' + range(e) : ''} (upcoming)`,
+    return [mdIntro, mdHead(e.title, `${whenOf(e)} (upcoming)`,
         [e.people.length ? `**Attendees:** ${e.people.map(mdEsc).join(', ')}` : '', e.location ? `**Location:** ${mdEsc(e.location)}` : '', e.link ? `**Join:** ${e.link}` : '',
          `**Dashboard:** ${location.origin}/#event=${encodeURIComponent(e.id)}`]),
       mdSec('Prep brief', mdBrief(e.brief)), mdSec('Agenda (calendar description)', desc.slice(0, 6000)),
@@ -1984,7 +1967,7 @@ async function aiMarkdown(withTx = true) {
   const ann = annOf(m).map(a => `- “${mdEsc(a.text || a.quote || '')}”${a.note ? ` → ${mdEsc(a.note)}` : ''}`).filter(x => x.length > 6).join('\n');
   const tx = withTx ? (TX[m.id]?.parts || []).map(p => `### ${p.kind === 'notes' ? 'My notes' : 'Transcript'}${p.label ? ' · ' + mdEsc(p.label) : ''}\n\n${toMd(p.html)}`).join('\n\n') : '';
   const ser = series(m), earlier = ser.slice(0, ser.findIndex(x => x.id === m.id)).reverse().slice(0, 3);
-  return [mdIntro, mdHead(m.title, `${fmt(pd(m.date), {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'})}${m.start ? ', ' + range(m) : ''}`,
+  return [mdIntro, mdHead(m.title, whenOf(m),
       [m.adhoc ? '**Type:** ad hoc (not on the calendar; joined from a link or call)' : '', m.people.length ? `**Attendees:** ${m.people.map(mdEsc).join(', ')}` : '', projectsOf(m).length ? `**Project:** ${projectsOf(m).map(p => mdEsc(p.name)).join(', ')}` : '',
        `**Dashboard:** ${location.origin}/#note=${encodeURIComponent(m.id)}`, `**Full notes:** ${location.origin}/note/${encodeURIComponent(cur.id)}`]),
     mdSec('Summary', t ? [`**${mdEsc(t.headline)}**`, mdList(t.points), t.decisions?.length ? `### Decisions\n\n${mdList(t.decisions)}` : ''].filter(Boolean).join('\n\n') : tldr(m)),
@@ -2212,7 +2195,7 @@ function actionRows(rows, showSource) {
     const mg = a.merged || [], mgTip = mg.map(x => '• ' + x.task.split(':')[0] + (x.owner ? ` (${x.owner})` : '')).join('\n');
     return `<div class="act ${d ? 'done' : ''} ${pn ? 'pinned' : ''} ${depth ? 'nest' : ''}" ${depth ? `style="margin-left:${depth * 24}px"` : ''}><input type="checkbox" ${d ? 'checked' : ''} data-k="${esc(pk)}" ${mg.length ? `data-km="${esc([pk, ...mg.map(x => x.key)].join('\n'))}"` : ''} aria-label="Done">
       <div>${ed?.f === 'task' ? edIn('task', 'Action') : `<div class="t">${esc(mt ? mt[1] : a.task)}${kids ? ` <span class="muted small">· ${kids} sub</span>` : ''}${a.ai ? '<span class="ai" title="Found by AI in the notes">AI</span>' : ''}${mg.length ? `<span class="mrg" title="${esc(`Same work, merged here${a.merged_why ? ' (' + a.merged_why + ')' : ''}:\n` + mgTip)}">+${mg.length} merged</span>` : ''}</div>${mt ? `<div class="d" data-expand>${esc(mt[2])}</div>` : ''}`}
-        ${a.custom ? `<div class="mya"><span title="${a.added ? esc(new Date(a.added).toLocaleString()) : ''}">Created ${a.added ? fmt(new Date(a.added), {month: 'short', day: 'numeric'}) + ', ' + hhmmOf(a.added) : ''}${a.pending ? ' · not synced yet' : ''}</span>
+        ${a.custom ? `<div class="mya"><span title="${a.added ? esc(stamp(a.added)) : ''}">Created ${a.added ? fmt(new Date(a.added), {month: 'short', day: 'numeric'}) + ', ' + hhmmOf(a.added) : ''}${a.pending ? ' · not synced yet' : ''}</span>
           ${ed?.f === 'topic' ? edIn('topic', 'Topic, e.g. Hiring › IT (empty = none)', 'list="mytopics"') : `<span class="myb"><button data-myedit="${esc(a.id)}" title="Edit the text">Edit</button><button data-mysub="${esc(a.id)}" title="Add an action nested under this one">Add sub-action</button>${under ? `<button data-mynest="${esc(a.id)}" data-to="${esc(under)}" title="Nest under the action above">Indent</button>` : ''}${depth ? `<button data-mynest="${esc(a.id)}" data-to="${esc(myById(a.parent)?.parent || '')}" title="Move one level up">Outdent</button>` : ''}${depth ? '' : `<button data-mytopic="${esc(a.id)}" title="Group under a topic; use › for a sub-topic">Topic</button>`}<button class="dng" data-myhide="${esc(a.id)}" title="Hidden from the dashboard; the entry stays in the log">Remove</button></span>`}</div>`
           : showSource ? `<button class="src" data-open="note:${esc(m.id)}">${esc(m.title)} · ${fmt(pd(m.date), {month:'short', day:'numeric'})}</button>` : ''}</div>
       <button class="pin ${pn ? 'on' : ''}" data-pin="${esc(pk)}" title="${pn ? 'Unpin' : 'Pin to the top of Actions'}">${PINICON}</button>
@@ -2612,7 +2595,7 @@ function viewNotePage(m, panel) {
     ${cur.source ? `<a class="more" href="${esc(cur.source)}" target="_blank" rel="noopener">Gemini notes</a>` : ''}
     <a class="more" href="/note/${esc(encodeURIComponent(cur.id))}" target="_blank">Full notes${cur.has_transcript ? ' &amp; transcript' : ''}</a>`;
   return `<div class="head meetingHead"><div><h1>${esc(m.title)}</h1>
-    ${headMeta([esc(fmt(pd(m.date), {weekday:'short', month:'short', day:'numeric'})) + (m.start ? ' · ' + esc(range(m)) : ''),
+    ${headMeta([esc(whenOf(m)),
       m.adhoc ? '<span title="Not on your calendar: joined from a link or a call. Included everywhere like any other meeting.">Ad hoc</span>' : '',
       headProjects(projects), attendees(m.people)])}</div>
     <div class="meetingActions">${upcoming && joinControl(ev) ? joinControl(ev) : copy + fup}${meetingMenu(more)}</div></div>
@@ -2932,7 +2915,7 @@ function viewEvent(e) {
   const projects = projectsOfEvent(e), loc = e.location && !/^https?:\/\//i.test(e.location.trim()) ? e.location.trim() : '';
   const more = `${headMenuItems('event', e, projects)}${join ? refresh : ''}${loc ? `<span class="muted small">Where: ${esc(loc)}</span>` : ''}<div class="pn">${aiBtn()}</div>`;
   return withChat(`<div class="head meetingHead"><div><h1>${esc(e.title)}</h1>
-    ${headMeta([`${esc(fmt(pd(e.date), {weekday:'short', month:'short', day:'numeric'}))} · ${esc(range(e))}`,
+    ${headMeta([esc(whenOf(e)),
       status === 'In progress' ? `<span class="tag action_needed">In progress</span>${joinWhen(e)}` : `<span title="${esc(note)}">${esc(status)}</span>`,
       headProjects(projects), attendees(e.people)])}</div>
     <div class="meetingActions">${jc}${join ? '' : refresh}${meetingMenu(more)}</div></div>
@@ -4566,62 +4549,37 @@ function briefWeek() {
 const selected = it => S.sel && S.sel.kind === it.kind && S.sel.id === it.id;
 function side() {
   const sel = pd(S.day), ws = weekOf(sel), days = [...Array(7)].map((_, i) => addDays(ws, i)), isos = days.map(iso);
-  const strip = days.map((d, i) => {
-    const cnt = itemsOn(isos[i]).length;
-    return `<button class="${isos[i] === D.today ? 'today' : ''} ${isos[i] === S.day ? 'sel' : ''} ${cnt ? 'has' : ''}" data-day="${isos[i]}" title="${fmt(d, {weekday:'short', month:'short', day:'numeric'})} · ${cnt} meeting${cnt === 1 ? '' : 's'}">
-      <span class="wd">${fmt(d, {weekday:'narrow'})}</span><span class="dn">${d.getDate()}</span><span class="dots">${'<i></i>'.repeat(Math.min(cnt, 3))}</span></button>`;
-  }).join('');
+  const strip = days.map((d, i) => `<button class="${isos[i] === D.today ? 'today' : ''} ${isos[i] === S.day ? 'sel' : ''}" data-day="${isos[i]}">
+      <span class="wd">${fmt(d, {weekday:'narrow'})}</span><span class="dn">${d.getDate()}</span><span class="dots">${'<i></i>'.repeat(Math.min(itemsOn(isos[i]).length, 3))}</span></button>`).join('');
   let body = '';
-  if (S.panel === 'month') {
-    const y = sel.getFullYear(), m = sel.getMonth(), first = new Date(y, m, 1), start = weekOf(first);
-    const cells = [...Array(42)].map((_, i) => addDays(start, i));
-    const wds = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-    const grid = `<div class="mgrid">${wds.map(w => `<span class="mwd">${w}</span>`).join('')}${cells.map(d => {
-      const di = iso(d), cnt = itemsOn(di).length, out = d.getMonth() !== m;
-      return `<button class="mcell ${out ? 'out' : ''} ${di === D.today ? 'today' : ''} ${di === S.day ? 'sel' : ''} ${cnt ? 'has' : ''}" data-day="${di}" title="${fmt(d, {weekday:'short', month:'short', day:'numeric'})} · ${cnt} meeting${cnt === 1 ? '' : 's'}"><span>${d.getDate()}</span>${cnt ? `<i class="mdot"></i>` : ''}</button>`;
-    }).join('')}</div>`;
-    const dayItems = itemsOn(S.day);
-    const dayTitle = `${fmt(sel, {weekday:'short', month:'short', day:'numeric'})}${S.day === D.today ? ' · Today' : ''}`;
-    body += grid + `<div class="cal-day-hd"><span>${esc(dayTitle)}</span><span class="cal-cnt">${dayItems.length} meeting${dayItems.length === 1 ? '' : 's'}</span></div>`;
-    body += dayItems.length ? dayItems.map(agRow).join('') : `<div class="cal-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span>No meetings on this day</span></div>`;
-  } else if (S.panel === 'day') {
+  if (S.panel === 'day') {
     const items = itemsOn(S.day), timed = items.filter(x => !x.all_day && x.start), allday = items.filter(x => x.all_day || !x.start);
-    const prevD = iso(addDays(sel, -1)), nextD = iso(addDays(sel, 1));
-    const dayTitle = `${fmt(sel, {weekday:'short', month:'short', day:'numeric'})}${S.day === D.today ? ' · Today' : ''}`;
-    body += `<div class="cal-day-hd"><button class="nav" data-day="${prevD}" aria-label="Previous day">‹</button><span>${esc(dayTitle)}</span><span class="cal-cnt">${items.length}</span><button class="nav" data-day="${nextD}" aria-label="Next day">›</button></div>`;
     body += briefDay(S.day);
     if (allday.length) body += `<div class="allday">${allday.map(agRow).join('')}</div>`;
-    if (!timed.length && !allday.length) {
-      body += `<div class="cal-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><b>${S.day === D.today ? 'No meetings today' : 'No meetings'}</b><span>Your calendar is open for focused work.</span></div>`;
-    }
+    if (!timed.length && !allday.length) body += `<div class="empty small" style="text-align:center">No meetings</div>`;
     if (timed.length) {
-      const HOUR = 42; let h0 = 8, h1 = 18;
+      const HOUR = 40; let h0 = 8, h1 = 18;
       const xs = timed.map(x => ({x, s: mins(x.start), e: mins(x.end) ?? mins(x.start) + 30})).sort((a, b) => a.s - b.s);
       xs.forEach(v => { h0 = Math.min(h0, Math.floor(v.s / 60)); h1 = Math.max(h1, Math.ceil(v.e / 60)); });
       let grp = [], gEnd = -1;
       const flush = () => { const lanes = []; grp.forEach(v => { let l = lanes.findIndex(e => e <= v.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = v.e; v.lane = l; }); grp.forEach(v => v.n = lanes.length); grp = []; };
       xs.forEach(v => { if (grp.length && v.s >= gEnd) flush(); grp.push(v); gEnd = Math.max(gEnd, v.e); }); flush();
       let lane = `<div class="lane" style="height:${(h1 - h0) * HOUR}px">`;
-      for (const v of xs) {
-        const w = 100 / v.n, ht = Math.max(24, (v.e - v.s) / 60 * HOUR - 2), m = v.x.kind === 'note' ? noteById(v.x.id) : null;
-        const proj = v.x.kind === 'note' ? projOfMeeting(v.x.id) : eventProject(evById(v.x.id) || v.x);
-        const colStyle = proj ? `border-left-color:${esc(projColor(proj))};` : '';
+      for (const v of xs) { const w = 100 / v.n, ht = Math.max(20, (v.e - v.s) / 60 * HOUR - 2), m = v.x.kind === 'note' ? noteById(v.x.id) : null;
         lane += `<button class="ev ${v.x.kind === 'note' ? 'note' : 'sched'} ${selected(v.x) ? 'sel' : ''}" data-open="${v.x.kind}:${esc(v.x.id)}" title="${esc(v.x.title)} · ${range(v.x)}"
-          style="${colStyle}top:${(v.s - h0 * 60) / 60 * HOUR + 1}px;height:${ht}px;left:calc(${w * v.lane}% + 3px);width:calc(${w}% - 5px)">
-          <b>${m && isNew(m) ? '<span class="new"></span>' : ''}${calendarProjectDots(v.x)}${esc(v.x.title)}</b>${ht > 34 ? `<span class="t">${range(v.x)}</span>` : ''}</button>`;
-      }
+          style="top:${(v.s - h0 * 60) / 60 * HOUR + 1}px;height:${ht}px;left:calc(${w * v.lane}% + 3px);width:calc(${w}% - 5px)">
+          <b>${m && isNew(m) ? '<span class="new"></span>' : ''}${calendarProjectDots(v.x)}${esc(v.x.title)}</b>${ht > 34 ? `<span class="t">${range(v.x)}</span>` : ''}</button>`; }
       if (S.day === iso(new Date())) { const nm = mins(nowHM()); if (nm >= h0 * 60 && nm <= h1 * 60) lane += `<div class="now" style="top:${(nm - h0 * 60) / 60 * HOUR}px"></div>`; }
-      body += `<div class="timeline"><div>${[...Array(h1 - h0)].map((_, i) => `<div class="hr">${i ? String(h0 + i).padStart(2,'0') + ':00' : ''}</div>`).join('')}</div>${lane}</div>`;
+      body += `<div class="timeline"><div>${[...Array(h1 - h0)].map((_, i) => `<div class="hr">${i ? String(h0 + i).padStart(2,'0') + ':00' : ''}</div>`).join('')}</div>${lane}</div></div>`;
     }
   } else {
     body += briefWeek();
     body += isos.map((di, i) => { const it = itemsOn(di); if (!it.length) return '';
-      return `<div class="ag-day ${di === D.today ? 'today' : ''}">${fmt(days[i], {weekday:'short', month:'short', day:'numeric'})}${di === D.today ? ' · Today' : ''}</div>${it.map(agRow).join('')}`; }).join('') || `<div class="cal-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><b>No meetings this week</b><span>Switch weeks or sync Google Calendar.</span></div>`;
+      return `<div class="ag-day ${di === D.today ? 'today' : ''}">${fmt(days[i], {weekday:'short', month:'short', day:'numeric'})}</div>${it.map(agRow).join('')}`; }).join('') || '<div class="empty small">No meetings this week</div>';
   }
-  const shiftStep = S.panel === 'month' ? 30 : 7;
-  return `<div class="sh"><div class="seg"><button data-panel="day" class="${S.panel === 'day' ? 'on' : ''}">Day</button><button data-panel="week" class="${S.panel === 'week' ? 'on' : ''}">Week</button><button data-panel="month" class="${S.panel === 'month' ? 'on' : ''}">Month</button></div>
-      <b></b><button class="nav" data-shift="-${shiftStep}" aria-label="Previous">‹</button><button class="nav ${S.day === D.today ? 'on' : ''}" data-day="${D.today}">Today</button><button class="nav" data-shift="${shiftStep}" aria-label="Next">›</button></div>
-    <div class="cal-month-lbl">${fmt(S.panel === 'month' ? sel : ws, {month:'long', year:'numeric'})}</div>${S.panel === 'month' ? '' : `<div class="strip">${strip}</div>`}${body}`;
+  return `<div class="sh"><div class="seg"><button data-panel="day" class="${S.panel === 'day' ? 'on' : ''}">Day</button><button data-panel="week" class="${S.panel === 'week' ? 'on' : ''}">Week</button></div>
+      <b></b><button class="nav" data-shift="-7" aria-label="Previous week">‹</button><button class="nav" data-day="${D.today}">Today</button><button class="nav" data-shift="7" aria-label="Next week">›</button></div>
+    <div class="muted small">${fmt(ws, {month:'long', year:'numeric'})}</div><div class="strip">${strip}</div>${body}`;
 }
 function agRow(x) {
   const m = x.kind === 'note' ? noteById(x.id) : null;
@@ -5114,7 +5072,7 @@ function usageSection() {
   if (t.cost_usd != null) metrics.push(['Est. cost','$'+t.cost_usd.toFixed(2),'Reported only']);
   const section = (title,html) => `<section class="setsec"><p class="label">${esc(title)}</p>${html}</section>`;
   const top = rows => rows.map(r => r.name+' ('+r.calls+')').join(', ');
-  const date = ts => ts ? new Date(ts).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '—';
+  const date = ts => ts ? stamp(ts) : '—';
   const table = (headers,rows) => rows.length ? `<div style="overflow-x:auto"><table><thead><tr>${headers.map(h =>
     `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="muted">No calls in this range</div>';
   const counts = (heading,rows) => table([heading,'Calls'],rows.map(r => [r.name,r.calls]));
@@ -5972,7 +5930,7 @@ function search() {
   }).sort((a, b) => Number(norm(b.name) === q) - Number(norm(a.name) === q)).slice(0, 4);
   const rows = [...projects.map(p => ({proj: p.name, project: p, title: p.name, sub: 'Project'})),
     ...QH.q === raw ? QH.hits.slice(0, 8).map(g => ({open: 'note:' + g.id, project:projOfMeeting(g.id), title: g.title, sub: fmt(pd(g.date), {weekday: 'short', month: 'short', day: 'numeric'}) + ' · ' + g.hits[0].label, snip: g.hits[0].snippet})) : [],
-    ...evs.map(e => ({open: 'event:' + e.id, project:eventProject(e), title: e.title, sub: fmt(pd(e.date), {weekday: 'short', month: 'short', day: 'numeric'}) + ' · ' + range(e) + ' · upcoming'})),
+    ...evs.map(e => ({open: 'event:' + e.id, project:eventProject(e), title: e.title, sub: whenOf(e) + ' · upcoming'})),
     {ask: raw, title: `Ask AI: “${raw}”`, sub: 'Answer from your meetings, with sources'}, {all: raw, title: 'See all matches', sub: 'Filter by date and type on the Ask page'}];
   ri = Math.min(ri, rows.length - 1);
   box.innerHTML = rows.map((h, i) => {
@@ -7144,8 +7102,8 @@ function syncAgentSection(row) {
   const cmd = `MEETINGS_TOKEN="${NEW_TOK || '<YOUR_TOKEN>'}" curl -fsSL ${origin}/cli/install.sh | sh`;
   return `<section class="setsec"><p class="label">macOS Menu-Bar Tray App (Electron)</p>
     <p class="set-intro">A small app in your Mac’s menu bar that records calls <b>without a bot joining</b>, transcribes them on your Mac, and sends the text to Meetings Cloud. It also picks up notes from <b>Anarlog</b>, <b>Granola</b> and any <b>drop folders</b> (Zoom, Teams, Otter, Fireflies exports).</p>
-    <div class="ai-banner ok"><div><b>Included in repo:</b> <code>desktop/meetings-tray/</code> · Native Mac tray icon + Finder folder picker + auto-watcher.</div>
-      <code>cd desktop/meetings-tray &amp;&amp; npm install &amp;&amp; npm start</code></div>
+    <div class="ai-banner ok"><div><b>Meetings Sync for macOS</b> · Drag into Applications, click <b>Sign in with Google</b>, and pick your local Whisper model — no terminal required.</div>
+      <a class="btn2" href="/download/mac-tray" style="background:var(--ink);color:#fff;border-color:var(--ink);text-decoration:none">Download for Mac (.dmg)</a></div>
     <details class="howit"><summary>How bot-free recording and local transcription work</summary><div class="hb">
       <ol>
         <li><b>Detects the call.</b> When Zoom, Google Meet, Teams or FaceTime starts using your microphone, the tray app offers to record.</li>

@@ -138,6 +138,16 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
 
 
+PROJECT_STATUSES = ("on_track", "at_risk", "blocked", "unknown", "done")
+PROJECT_STAGES = ("idea", "discovery", "planning", "build", "testing", "live", "paused")
+
+
+def _manual_value(manual: dict[str, Any], field: str) -> Any:
+    """A manual override is stored as {"value": x} (or, in older rows, as x itself)."""
+    v = manual.get(field)
+    return v.get("value") if isinstance(v, dict) else v
+
+
 def build_projects_payload(
     db: Database,
     user: dict[str, Any],
@@ -172,6 +182,12 @@ def build_projects_payload(
         if pinned:
             manual["pinned"] = True
         brief_text = summ.get("brief") or ""
+        status = _manual_value(manual, "status") or summ.get("status") or p.get("status")
+        if status not in PROJECT_STATUSES:
+            status = "unknown"  # the DB default 'active' isn't a dashboard status; show "Unknown" like the local app
+        stage = _manual_value(manual, "stage") or summ.get("stage")
+        if stage not in PROJECT_STAGES:
+            stage = "discovery"  # the local app's default for a project the AI hasn't classified yet
         out_projects.append({
             "id": p["id"],
             "slug": p["slug"],
@@ -182,7 +198,9 @@ def build_projects_payload(
             "summary": p.get("description") or summ.get("summary") or "",
             "description": p.get("description") or "",
             "color": color,
-            "status": p.get("status") or "active",
+            "status": status,
+            "stage": stage,
+            "lead": str(_manual_value(manual, "lead") or summ.get("lead") or ""),
             "category": cat,
             "meetings": by_proj_meetings.get(p["id"], []),
             "aliases": list(summ.get("aliases") or []),
@@ -515,7 +533,7 @@ def build_api_data(
     workstreams = [
         {
             "name": p["name"],
-            "status": p.get("status") or "active",
+            "status": p.get("status") or "unknown",
             "summary": p.get("summary") or p.get("description") or f"{len(p.get('meetings') or [])} meetings",
         }
         for p in projects_payload["projects"][:6]

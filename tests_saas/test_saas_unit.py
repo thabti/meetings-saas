@@ -229,6 +229,8 @@ def test_ui_assets_and_styled_pages():
     assert "collect_granola" in client.get("/cli/meetings_sync.py").text
     assert client.get("/cli/install.sh").status_code == 200
     assert "meetings-sync" in client.get("/cli/install.sh").text
+    dl = client.get("/download/mac-tray", follow_redirects=False)
+    assert dl.status_code in (200, 302)
 
 
 def test_semantic_embeddings_hybrid_search_and_knowledge_graph():

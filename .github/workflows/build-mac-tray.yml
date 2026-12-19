@@ -1,0 +1,36 @@
+name: Build macOS Tray App (.dmg)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac-dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies & build macOS .dmg
+        working-directory: desktop/meetings-tray
+        run: |
+          npm install
+          npm run build:mac
+          DMG=$(ls dist/*.dmg | head -n 1)
+          cp "$DMG" dist/Meetings-Sync-macOS.dmg
+      - name: Upload .dmg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Meetings-Sync-macOS
+          path: desktop/meetings-tray/dist/Meetings-Sync-macOS.dmg
+      - name: Attach .dmg to GitHub Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: desktop/meetings-tray/dist/Meetings-Sync-macOS.dmg

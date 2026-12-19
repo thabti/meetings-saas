@@ -83,6 +83,7 @@ class Settings:
 
     # Claude CLI binary path (used when authenticating with CLAUDE_CODE_OAUTH_TOKEN)
     claude_bin: str = "claude"
+    mac_tray_dmg_url: str = ""
 
     @property
     def google_scopes(self) -> list[str]:
@@ -140,4 +141,5 @@ def load_settings() -> Settings:
         platform_openrouter_api_key=os.environ.get("PLATFORM_OPENROUTER_API_KEY", "").strip(),
         platform_gemini_api_key=os.environ.get("PLATFORM_GEMINI_API_KEY", "").strip(),
         claude_bin=os.environ.get("CLAUDE_BIN", "claude").strip(),
+        mac_tray_dmg_url=os.environ.get("MAC_TRAY_DMG_URL", "").strip(),
     )

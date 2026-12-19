@@ -273,11 +273,13 @@ async function loadModels() {
     rb.innerHTML = `<b>✓ whisper.cpp ready</b> · Apple Silicon Metal GPU acceleration enabled. Pick any model below to transcribe 100% offline.`;
   } else {
     rb.className = 'banner warn';
-    rb.innerHTML = `<div class="bar"><div><b>Install whisper.cpp once</b> to run models offline:<br><code style="font-size:11.5px">brew install whisper-cpp</code></div><span class="sp"></span><button class="btn" id="copyBrewBtn" style="height:26px;font-size:11.5px">Copy</button></div>`;
-    $('#copyBrewBtn')?.addEventListener('click', (ev) => {
-      navigator.clipboard?.writeText('brew install whisper-cpp');
-      ev.target.textContent = 'Copied ✓';
-      setTimeout(() => { ev.target.textContent = 'Copy'; }, 1500);
+    rb.innerHTML = `<div class="bar"><div><b>One-click local engine setup</b><div style="font-size:11.5px;opacity:.9">Installs the offline Apple Silicon Whisper engine automatically.</div></div><span class="sp"></span><button class="btn pri" id="installWhisperBtn" style="height:28px;font-size:12px">Install now</button></div>`;
+    $('#installWhisperBtn')?.addEventListener('click', async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true; b.textContent = 'Installing…';
+      const res = await window.meetingsTray.installWhisper();
+      if (!res.ok) { alert(res.error || 'Could not install automatically.'); b.disabled = false; b.textContent = 'Install now'; }
+      else loadModels();
     });
   }
 
