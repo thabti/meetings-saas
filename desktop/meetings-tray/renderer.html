@@ -4,88 +4,344 @@
 <meta charset="utf-8">
 <title>Meetings Sync</title>
 <style>
-:root { --bg:#fffefa; --surface:#fff; --soft:#f5f4ef; --line:#e4e3dd; --text:#242421; --text2:#4a4a45; --muted:#6c6d67; --accent:#b4593c; --ok:#1f9d55; }
+:root { --bg:#fffefa; --surface:#fff; --soft:#f5f4ef; --soft2:#eeede7; --line:#e4e3dd; --text:#242421; --text2:#4a4a45; --muted:#6c6d67; --accent:#b4593c; --ok:#1f9d55; --warn:#c27c0e; }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; padding:18px; }
-h1 { font-size:18px; margin:0 0 2px; letter-spacing:-.01em; }
-.sub { color:var(--muted); margin:0 0 14px; font-size:12.5px; }
-.card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
-.lbl { font-size:11px; font-weight:650; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 8px; }
-label.f { display:block; margin-bottom:10px; font-size:12px; font-weight:600; color:var(--text2); }
-label.f input { width:100%; height:34px; margin-top:4px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--text); font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace; }
-.src { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #efeee9; }
-.src:last-child { border-bottom:0; }
-.src-meta { flex:1; min-width:0; }
-.src-name { font-weight:600; font-size:13px; display:flex; align-items:center; gap:6px; }
-.src-path { font:11px ui-monospace,Menlo,monospace; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.dot { width:7px; height:7px; border-radius:50%; background:#ccc; display:inline-block; }
-.dot.ok { background:var(--ok); }
-.btn { height:34px; padding:0 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:550; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
-.btn:hover { background:var(--soft); }
+body { margin:0; background:var(--bg); color:var(--text); font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; padding:16px; -webkit-font-smoothing:antialiased; }
+h1 { font-size:17px; margin:0; letter-spacing:-.01em; }
+.sub { color:var(--muted); margin:1px 0 0; font-size:12px; }
+.tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; background:var(--soft); padding:4px; border-radius:10px; border:1px solid var(--line); margin:12px 0; }
+.tabs button { height:30px; border:0; border-radius:7px; background:transparent; color:var(--text2); font:inherit; font-size:12.5px; font-weight:550; cursor:pointer; }
+.tabs button.on { background:var(--surface); color:var(--text); box-shadow:0 1px 2px rgba(40,30,10,.1); }
+.pane { display:none; } .pane.on { display:block; }
+.card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:11px; }
+.lbl { font-size:10.5px; font-weight:650; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 8px; }
+label.f { display:block; margin-bottom:9px; font-size:12px; font-weight:600; color:var(--text2); }
+label.f input, select { width:100%; height:34px; margin-top:4px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--text); font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace; }
+select { font-family:inherit; }
+.btn { height:32px; padding:0 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:550; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+.btn:hover:not(:disabled) { background:var(--soft); }
+.btn:disabled { opacity:.45; cursor:default; }
 .btn.pri { background:var(--text); color:#fff; border-color:var(--text); }
-.btn.pri:hover { opacity:.9; background:var(--text); }
+.btn.pri:hover:not(:disabled) { opacity:.9; background:var(--text); }
+.btn.rec { background:var(--accent); color:#fff; border-color:var(--accent); width:100%; height:42px; font-size:14px; border-radius:10px; }
+.btn.rec.live { background:#d4402b; border-color:#d4402b; }
 .btn.full { width:100%; height:38px; font-size:13.5px; }
 .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .sp { flex:1; }
-.connected { display:flex; align-items:center; gap:10px; padding:10px 12px; background:#edf6ef; border:1px solid #cfe6d5; border-radius:9px; color:#1f5a38; font-size:12.5px; margin-bottom:10px; }
-.log { max-height:110px; overflow:auto; font:11.5px/1.45 ui-monospace,Menlo,monospace; color:var(--text2); background:var(--soft); border-radius:8px; padding:8px 10px; }
-details { margin-top:10px; font-size:12px; color:var(--muted); }
-details summary { cursor:pointer; }
+.pill { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; background:var(--soft); color:var(--muted); }
+.pill.ok { background:#edf6ef; color:#1f6b3d; }
+.pill.rec { background:#fdecea; color:#9a2f1d; }
+.pill.acc { background:#f9ebe6; color:var(--accent); }
+.meter { height:6px; border-radius:999px; background:var(--soft2); overflow:hidden; margin-top:10px; }
+.meter > i { display:block; height:100%; width:0%; background:var(--accent); transition:width .08s linear; border-radius:999px; }
+.banner { padding:10px 12px; border-radius:10px; font-size:12.5px; margin-bottom:10px; border:1px solid var(--line); background:var(--soft); }
+.banner.ok { background:#edf6ef; border-color:#cfe6d5; color:#1f5a38; }
+.banner.warn { background:#fcf5e4; border-color:#ecd29a; color:#7a520c; }
+.mcard { border:1px solid var(--line); border-radius:12px; padding:12px 13px; margin-bottom:10px; background:var(--surface); transition:border-color .15s, box-shadow .15s; }
+.mcard:hover { border-color:#d4d0c5; }
+.mcard.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset, 0 6px 18px -12px rgba(180,89,60,.35); }
+.mbars { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:7px 0 9px; }
+.mbar-row { font-size:11px; color:var(--muted); }
+.mbar-row span { display:flex; justify-content:space-between; margin-bottom:3px; }
+.mbar-track { height:5px; border-radius:999px; background:var(--soft2); overflow:hidden; }
+.mbar-track > i { display:block; height:100%; border-radius:999px; background:var(--text2); }
+.mbar-track.acc > i { background:var(--accent); }
+.mbar-track.ok > i { background:var(--ok); }
+.mprog-wrap { margin-top:9px; padding:8px 10px; border-radius:9px; background:var(--soft); border:1px solid var(--line); }
+.mprog-hd { display:flex; justify-content:space-between; font-size:11.5px; color:var(--text2); margin-bottom:5px; font-variant-numeric:tabular-nums; }
+.mprog { height:7px; border-radius:999px; background:var(--soft2); overflow:hidden; }
+.mprog > i { display:block; height:100%; background:linear-gradient(90deg, var(--accent), #d97a59); transition:width .15s ease; border-radius:999px; }
+.src { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid #efeee9; }
+.src:last-child { border-bottom:0; }
+.src-meta { flex:1; min-width:0; }
+.src-name { font-weight:600; font-size:12.5px; display:flex; align-items:center; gap:6px; }
+.src-path { font:11px ui-monospace,Menlo,monospace; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dot { width:7px; height:7px; border-radius:50%; background:#ccc; display:inline-block; }
+.dot.ok { background:var(--ok); }
+.pulse { width:8px; height:8px; border-radius:50%; background:#fff; animation:p 1s infinite; }
+@keyframes p { 50% { opacity:.3; } }
+.log { max-height:96px; overflow:auto; font:11px/1.45 ui-monospace,Menlo,monospace; color:var(--text2); background:var(--soft); border-radius:8px; padding:7px 9px; }
+.priv { font-size:11.5px; color:var(--muted); margin-top:8px; display:flex; align-items:center; gap:6px; }
 </style>
 </head>
 <body>
-  <div class="bar" style="margin-bottom:4px">
-    <div><h1>Meetings Sync</h1><p class="sub">macOS menu-bar auto-importer for Meetings Cloud</p></div>
+  <div class="bar">
+    <div><h1>Meetings Sync</h1><p class="sub">Privacy-first local recorder &amp; multi-source sync</p></div>
     <span class="sp"></span>
-    <button class="btn pri" id="syncBtn">Sync Now</button>
+    <button class="btn pri" id="syncBtn" style="height:30px">Sync Now</button>
   </div>
 
-  <div class="card">
-    <p class="lbl">Account</p>
-    <div id="signedInBox" style="display:none">
-      <div class="connected">
-        <div><b id="whoName">Connected</b><div id="whoEmail" style="font-size:11.5px;opacity:.85"></div></div>
+  <nav class="tabs">
+    <button class="on" data-tab="record">Record</button>
+    <button data-tab="models">Local Models</button>
+    <button data-tab="sources">Sources</button>
+  </nav>
+
+  <!-- TAB 1: RECORD -->
+  <section class="pane on" id="pane-record">
+    <div id="anarlogBanner" class="banner ok" style="display:none"></div>
+    <div id="callBanner" class="banner ok" style="display:none"></div>
+
+    <div class="card">
+      <div class="bar" style="margin-bottom:8px">
+        <p class="lbl" style="margin:0">Bot-Free Local Recording</p>
         <span class="sp"></span>
-        <button class="btn" id="openBtn" style="height:28px;font-size:12px">Dashboard</button>
-        <button class="btn" id="signOutBtn" style="height:28px;font-size:12px">Sign out</button>
+        <span class="pill" id="recTimer">Ready</span>
       </div>
+      <label class="f">Meeting title<input id="recTitle" placeholder="Auto-filled from active call or type a title…" style="font-family:inherit"></label>
+      <button class="btn rec" id="recBtn">Start Local Recording</button>
+      <div class="meter"><i id="recMeter"></i></div>
+      <div id="recErr" style="color:#b4593c;font-size:12px;margin-top:6px"></div>
+      <p class="priv">🔒 Captures system audio + mic on-device. Audio never leaves your Mac.</p>
     </div>
-    <div id="signedOutBox">
-      <label class="f">Meetings Cloud URL<input id="serverUrl" placeholder="https://meetings-saas-xxxx.run.app"></label>
-      <button class="btn pri full" id="googleLoginBtn">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M21.35 11.1H12v2.98h5.35c-.23 1.48-1.74 4.35-5.35 4.35-3.22 0-5.85-2.67-5.85-5.95s2.63-5.95 5.85-5.95c1.83 0 3.06.78 3.76 1.45l2.56-2.48C16.68 3.96 14.55 3 12 3 6.98 3 2.9 7.08 2.9 12.1s4.08 9.1 9.1 9.1c5.25 0 8.73-3.69 8.73-8.89 0-.6-.06-1.05-.15-1.21z"/></svg>
-        Sign in with Google
-      </button>
-      <div id="authErr" style="color:#b4593c;font-size:12px;margin-top:6px"></div>
-      <details>
-        <summary>Or paste a Personal Sync Token manually</summary>
-        <label class="f" style="margin-top:8px">Sync Token<input id="token" type="password" placeholder="mtg_..."></label>
-        <button class="btn" id="saveTokenBtn">Save token</button>
-      </details>
-    </div>
-    <div class="bar" style="margin-top:10px">
-      <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="loginChk">Launch at Mac login</label>
-    </div>
-  </div>
 
-  <div class="card">
-    <div class="bar" style="margin-bottom:6px">
-      <p class="lbl" style="margin:0">Watched Sources</p>
-      <span class="sp"></span>
-      <button class="btn" id="addFolderBtn" style="height:28px;font-size:12px">+ Add Folder</button>
+    <div class="card">
+      <p class="lbl">Smart Auto-Detection (Anarlog-style)</p>
+      <label class="f">When Zoom, Google Meet, Teams, or FaceTime starts:
+        <select id="detectMode">
+          <option value="notify">Notify me to start recording (Recommended)</option>
+          <option value="auto">Auto-record &amp; auto-stop when call ends</option>
+          <option value="off">Off (manual recording only)</option>
+        </select>
+      </label>
+      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text2)">
+        <input type="checkbox" id="delAudioChk" checked>Delete raw audio file immediately after local transcription
+      </label>
     </div>
-    <div id="sources"></div>
-  </div>
+  </section>
 
-  <div class="card">
-    <p class="lbl">Activity</p>
-    <div class="log" id="logBox">Ready.</div>
-  </div>
+  <!-- TAB 2: LOCAL WHISPER MODELS -->
+  <section class="pane" id="pane-models">
+    <div id="runtimeBanner" class="banner">Checking local Whisper runtime…</div>
+    <div id="modelList"></div>
+  </section>
+
+  <!-- TAB 3: SOURCES & ACCOUNT -->
+  <section class="pane" id="pane-sources">
+    <div class="card">
+      <p class="lbl">Meetings Cloud Account</p>
+      <div id="signedInBox" style="display:none">
+        <div class="banner ok" style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+          <div><b id="whoName">Connected</b><div id="whoEmail" style="font-size:11.5px;opacity:.85"></div></div>
+          <span class="sp"></span>
+          <button class="btn" id="openBtn" style="height:27px;font-size:11.5px">Open</button>
+          <button class="btn" id="signOutBtn" style="height:27px;font-size:11.5px">Sign out</button>
+        </div>
+      </div>
+      <div id="signedOutBox">
+        <label class="f">Meetings Cloud URL<input id="serverUrl" placeholder="https://meetings-saas-xxxx.run.app"></label>
+        <button class="btn pri full" id="googleLoginBtn">Sign in with Google</button>
+        <div id="authErr" style="color:#b4593c;font-size:12px;margin-top:6px"></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-top:8px">
+        <input type="checkbox" id="loginChk">Launch at Mac login
+      </label>
+    </div>
+
+    <div class="card">
+      <div class="bar" style="margin-bottom:6px">
+        <p class="lbl" style="margin:0">Watched Sources</p>
+        <span class="sp"></span>
+        <button class="btn" id="addFolderBtn" style="height:26px;font-size:11.5px">+ Add Folder</button>
+      </div>
+      <div id="sources"></div>
+    </div>
+
+    <div class="card">
+      <p class="lbl">Activity</p>
+      <div class="log" id="logBox">Ready.</div>
+    </div>
+  </section>
 
 <script>
-let CFG = null;
 const $ = s => document.querySelector(s);
+let CFG = null, MODEL_PROG = {}, REC_ACTIVE = false, REC_T0 = 0, REC_INT = null;
+let audioCtx = null, procNode = null, streams = [];
 
+// ---------- Tabs ----------
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab));
+  if (b.dataset.tab === 'models') loadModels();
+}));
+
+// ---------- Audio Capture (System Audio Loopback + Mic -> 16 kHz Mono PCM16) ----------
+function downsampleTo16k(float32, srcRate) {
+  const ratio = srcRate / 16000;
+  const outLen = Math.floor(float32.length / ratio);
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const s = Math.max(-1, Math.min(1, float32[Math.floor(i * ratio)] || 0));
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  return out.buffer;
+}
+
+async function startLocalRecording(forcedTitle) {
+  if (REC_ACTIVE) return;
+  $('#recErr').textContent = '';
+  const title = (forcedTitle || $('#recTitle').value || '').trim();
+  try {
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    streams = [mic];
+    let sys = null;
+    try {
+      sys = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+      sys.getVideoTracks().forEach(t => t.stop()); // we only need system audio!
+      if (sys.getAudioTracks().length) streams.push(sys);
+    } catch {}
+
+    audioCtx = new AudioContext();
+    const dest = audioCtx.createGain();
+    audioCtx.createMediaStreamSource(mic).connect(dest);
+    if (sys && sys.getAudioTracks().length) {
+      audioCtx.createMediaStreamSource(new MediaStream(sys.getAudioTracks())).connect(dest);
+    }
+    procNode = audioCtx.createScriptProcessor(4096, 1, 1);
+    dest.connect(procNode);
+    procNode.connect(audioCtx.destination);
+
+    await window.meetingsTray.recStart(title);
+    REC_ACTIVE = true;
+    REC_T0 = Date.now();
+    procNode.onaudioprocess = (ev) => {
+      if (!REC_ACTIVE) return;
+      const ch = ev.inputBuffer.getChannelData(0);
+      let peak = 0;
+      for (let i = 0; i < ch.length; i += 32) peak = Math.max(peak, Math.abs(ch[i]));
+      $('#recMeter').style.width = Math.min(100, Math.round(peak * 220)) + '%';
+      window.meetingsTray.recChunk(new Uint8Array(downsampleTo16k(ch, audioCtx.sampleRate)));
+    };
+    clearInterval(REC_INT);
+    REC_INT = setInterval(() => {
+      const s = Math.floor((Date.now() - REC_T0) / 1000);
+      const mm = String(Math.floor(s / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      $('#recTimer').textContent = `● ${mm}:${ss}`;
+      $('#recTimer').className = 'pill rec';
+    }, 500);
+    updateRecBtn(true, false);
+  } catch (err) {
+    $('#recErr').textContent = err.message || 'Microphone permission is required.';
+  }
+}
+
+async function stopLocalRecording() {
+  if (!REC_ACTIVE) return;
+  REC_ACTIVE = false;
+  clearInterval(REC_INT);
+  $('#recMeter').style.width = '0%';
+  try { procNode && procNode.disconnect(); } catch {}
+  try { audioCtx && audioCtx.close(); } catch {}
+  streams.forEach(s => s.getTracks().forEach(t => t.stop()));
+  streams = [];
+  updateRecBtn(false, true);
+  const res = await window.meetingsTray.recFinish($('#recTitle').value.trim());
+  updateRecBtn(false, false);
+  if (res && !res.ok && res.error) $('#recErr').textContent = res.error;
+  render(await window.meetingsTray.getState());
+}
+
+function updateRecBtn(active, transcribing) {
+  const b = $('#recBtn');
+  if (transcribing) {
+    b.disabled = true; b.className = 'btn rec'; b.textContent = 'Transcribing locally on Apple Silicon…';
+    $('#recTimer').textContent = 'Transcribing…'; $('#recTimer').className = 'pill acc';
+  } else if (active) {
+    b.disabled = false; b.className = 'btn rec live'; b.innerHTML = '<i class="pulse"></i>Stop &amp; Transcribe Locally';
+  } else {
+    b.disabled = false; b.className = 'btn rec'; b.textContent = 'Start Local Recording';
+    $('#recTimer').textContent = 'Ready'; $('#recTimer').className = 'pill';
+  }
+}
+
+$('#recBtn').addEventListener('click', () => REC_ACTIVE ? stopLocalRecording() : startLocalRecording());
+
+// ---------- Local Model Manager ----------
+const MODEL_SCORES = {
+  'tiny.en-q8_0': { speed: 98, accuracy: 68 },
+  'base.en-q8_0': { speed: 86, accuracy: 82 },
+  'small.en-q8_0': { speed: 68, accuracy: 91 },
+  'large-v3-turbo-q8_0': { speed: 54, accuracy: 98 },
+};
+
+async function loadModels() {
+  const { runtime, models } = await window.meetingsTray.getModels();
+  const rb = $('#runtimeBanner');
+  if (runtime.installed) {
+    rb.className = 'banner ok';
+    rb.innerHTML = `<b>✓ whisper.cpp ready</b> · Apple Silicon Metal GPU acceleration enabled. Pick any model below to transcribe 100% offline.`;
+  } else {
+    rb.className = 'banner warn';
+    rb.innerHTML = `<div class="bar"><div><b>Install whisper.cpp once</b> to run models offline:<br><code style="font-size:11.5px">brew install whisper-cpp</code></div><span class="sp"></span><button class="btn" id="copyBrewBtn" style="height:26px;font-size:11.5px">Copy</button></div>`;
+    $('#copyBrewBtn')?.addEventListener('click', (ev) => {
+      navigator.clipboard?.writeText('brew install whisper-cpp');
+      ev.target.textContent = 'Copied ✓';
+      setTimeout(() => { ev.target.textContent = 'Copy'; }, 1500);
+    });
+  }
+
+  $('#modelList').innerHTML = models.map(m => {
+    const p = MODEL_PROG[m.id];
+    const downloading = p && !p.done;
+    const sc = MODEL_SCORES[m.id] || { speed: 75, accuracy: 80 };
+    const eta = downloading && p.speedMBs > 0.1
+      ? `~${Math.max(1, Math.round((p.totalMB - p.downloadedMB) / p.speedMBs))}s left`
+      : '';
+    return `<div class="mcard ${m.active && m.installed ? 'active' : ''}">
+      <div class="bar">
+        <b>${m.name}</b>
+        ${m.recommended ? '<span class="pill acc">Recommended</span>' : ''}
+        ${m.sharedFrom ? `<span class="pill ok">✓ Shared from ${m.sharedFrom}</span>` : ''}
+        <span class="sp"></span>
+        <span class="pill">${m.sizeMB} MB</span>
+      </div>
+      <p class="sub" style="margin:3px 0 4px">${m.desc}</p>
+      <div class="mbars">
+        <div class="mbar-row"><span><b>Speed</b><i>${m.speed}</i></span><div class="mbar-track ok"><i style="width:${sc.speed}%"></i></div></div>
+        <div class="mbar-row"><span><b>Accuracy</b><i>${m.accuracy}</i></span><div class="mbar-track acc"><i style="width:${sc.accuracy}%"></i></div></div>
+      </div>
+      <div class="bar">
+        <span class="pill">${m.ram}</span>
+        <span class="sp"></span>
+        ${downloading ? `<span class="pill acc">Downloading…</span>`
+          : m.installed
+            ? `${m.active ? '<span class="pill ok">✓ Active for local recording</span>' : `<button class="btn" data-mact="${m.id}" style="height:26px;font-size:11.5px">Select model</button>`}
+               ${m.sharedFrom ? '' : `<button class="btn" data-mdel="${m.id}" style="height:26px;font-size:11.5px;color:#b4593c">Delete</button>`}`
+            : `<button class="btn pri" data-mdl="${m.id}" style="height:28px;font-size:12px">Download (${m.sizeMB} MB)</button>`}
+      </div>
+      ${downloading ? `<div class="mprog-wrap">
+        <div class="mprog-hd"><span><b>${p.percent}%</b> · ${p.downloadedMB} / ${p.totalMB} MB</span><span>${p.speedMBs} MB/s${eta ? ' · ' + eta : ''}</span></div>
+        <div class="mprog"><i style="width:${p.percent}%"></i></div>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+$('#modelList').addEventListener('click', async e => {
+  const dl = e.target.closest('[data-mdl]');
+  if (dl) {
+    const id = dl.dataset.mdl;
+    MODEL_PROG[id] = { percent: 1, speedMBs: 0 };
+    loadModels();
+    const res = await window.meetingsTray.downloadModel(id);
+    delete MODEL_PROG[id];
+    if (!res.ok) alert(res.error || 'Download failed');
+    loadModels();
+    return;
+  }
+  const act = e.target.closest('[data-mact]');
+  if (act) { await window.meetingsTray.selectModel(act.dataset.mact); loadModels(); return; }
+  const del = e.target.closest('[data-mdel]');
+  if (del) { await window.meetingsTray.deleteModel(del.dataset.mdel); loadModels(); }
+});
+
+window.meetingsTray.onModelProgress((prog) => {
+  MODEL_PROG[prog.modelId] = prog;
+  if ($('#pane-models').classList.contains('on')) loadModels();
+});
+
+// ---------- State & Sources ----------
 function render(data) {
   CFG = data.config;
   const authed = Boolean(CFG.serverUrl && CFG.token);
@@ -94,10 +350,29 @@ function render(data) {
   if (authed) {
     $('#whoName').textContent = '✓ ' + (CFG.userName || 'Connected');
     $('#whoEmail').textContent = (CFG.userEmail || '') + ' · ' + CFG.serverUrl.replace(/^https?:\/\//, '');
-  } else {
-    if (!$('#serverUrl').matches(':focus')) $('#serverUrl').value = CFG.serverUrl || '';
-    if (!$('#token').matches(':focus')) $('#token').value = CFG.token || '';
+  } else if (!$('#serverUrl').matches(':focus')) {
+    $('#serverUrl').value = CFG.serverUrl || '';
   }
+
+  const ab = $('#anarlogBanner');
+  if (data.anarlog && data.anarlog.installed) {
+    ab.style.display = 'block';
+    ab.innerHTML = `<b>✓ Anarlog detected on this Mac</b> · Your Anarlog recordings &amp; transcripts sync automatically — no duplicate recorder needed. Any Whisper models from Anarlog are reused automatically.`;
+  } else {
+    ab.style.display = 'none';
+  }
+
+  const cb = $('#callBanner');
+  if (data.detectedCall) {
+    cb.style.display = 'block';
+    cb.innerHTML = `<b>● ${data.detectedCall.app} detected:</b> ${data.detectedCall.title}`;
+    if (!$('#recTitle').matches(':focus') && !REC_ACTIVE) $('#recTitle').value = data.detectedCall.title;
+  } else {
+    cb.style.display = 'none';
+  }
+
+  $('#detectMode').value = CFG.detectMode || 'notify';
+  $('#delAudioChk').checked = CFG.deleteAudioAfterTranscribe !== false;
   $('#loginChk').checked = Boolean(CFG.launchAtLogin);
   $('#syncBtn').disabled = data.syncing || !authed;
   $('#syncBtn').textContent = data.syncing ? 'Syncing…' : 'Sync Now';
@@ -109,22 +384,30 @@ function render(data) {
         <div class="src-name"><i class="dot ${s.exists ? 'ok' : ''}"></i>${s.name}</div>
         <div class="src-path" title="${s.path}">${s.path || '(no path set)'}</div>
       </div>
-      <button class="btn" data-pick="${idx}" style="height:26px;padding:0 8px;font-size:11.5px">Change</button>
-      ${s.kind === 'folder' && idx > 2 ? `<button class="btn" data-rm="${idx}" style="height:26px;padding:0 8px;font-size:11.5px">×</button>` : ''}
+      <button class="btn" data-pick="${idx}" style="height:25px;padding:0 8px;font-size:11px">Change</button>
+      ${s.kind === 'folder' && idx > 2 ? `<button class="btn" data-rm="${idx}" style="height:25px;padding:0 8px;font-size:11px">×</button>` : ''}
     </div>
   `).join('');
 
   $('#logBox').innerHTML = (data.logs || []).length
     ? data.logs.map(l => `<div>${l}</div>`).join('')
-    : (data.state?.lastSync ? `Last synced: ${new Date(data.state.lastSync).toLocaleString()} (${Object.keys(data.state.hashes || {}).length} tracked)` : 'Sign in with Google to start syncing automatically.');
+    : 'Ready.';
 }
 
-async function save() {
+async function saveCfg() {
+  CFG.detectMode = $('#detectMode').value;
+  CFG.deleteAudioAfterTranscribe = $('#delAudioChk').checked;
   CFG.launchAtLogin = $('#loginChk').checked;
   await window.meetingsTray.saveConfig(CFG);
   render(await window.meetingsTray.getState());
 }
 
+$('#detectMode').addEventListener('change', saveCfg);
+$('#delAudioChk').addEventListener('change', saveCfg);
+$('#loginChk').addEventListener('change', saveCfg);
+$('#syncBtn').addEventListener('click', async () => { await window.meetingsTray.syncNow(); render(await window.meetingsTray.getState()); });
+$('#openBtn').addEventListener('click', () => window.meetingsTray.openDashboard());
+$('#signOutBtn').addEventListener('click', async () => { await window.meetingsTray.signOut(); render(await window.meetingsTray.getState()); });
 $('#googleLoginBtn').addEventListener('click', async () => {
   const url = $('#serverUrl').value.trim();
   $('#authErr').textContent = '';
@@ -134,44 +417,32 @@ $('#googleLoginBtn').addEventListener('click', async () => {
   if (!res.ok) $('#authErr').textContent = res.error || 'Could not start sign-in';
   else render(await window.meetingsTray.getState());
 });
-
-$('#saveTokenBtn').addEventListener('click', async () => {
-  CFG.serverUrl = $('#serverUrl').value.trim();
-  CFG.token = $('#token').value.trim();
-  await save();
-});
-
-$('#signOutBtn').addEventListener('click', async () => {
-  await window.meetingsTray.signOut();
-  render(await window.meetingsTray.getState());
-});
-
-$('#loginChk').addEventListener('change', save);
-$('#syncBtn').addEventListener('click', async () => { await window.meetingsTray.syncNow(); render(await window.meetingsTray.getState()); });
-$('#openBtn').addEventListener('click', () => window.meetingsTray.openDashboard());
-
 $('#addFolderBtn').addEventListener('click', async () => {
   const picked = await window.meetingsTray.pickPath({ file: false });
   if (!picked) return;
   const name = picked.split('/').filter(Boolean).pop() || 'Custom Folder';
   CFG.sources.push({ id: 'custom-' + Date.now(), kind: 'folder', name, path: picked, enabled: true });
-  await save();
+  await saveCfg();
 });
 $('#sources').addEventListener('click', async e => {
   const pk = e.target.closest('[data-pick]');
   if (pk) {
     const idx = +pk.dataset.pick, s = CFG.sources[idx];
     const picked = await window.meetingsTray.pickPath({ file: s.kind !== 'folder' });
-    if (picked) { s.path = picked; await save(); }
+    if (picked) { s.path = picked; await saveCfg(); }
   }
   const rm = e.target.closest('[data-rm]');
-  if (rm) { CFG.sources.splice(+rm.dataset.rm, 1); await save(); }
+  if (rm) { CFG.sources.splice(+rm.dataset.rm, 1); await saveCfg(); }
 });
 $('#sources').addEventListener('change', async e => {
   const en = e.target.closest('[data-en]');
-  if (en) { CFG.sources[+en.dataset.en].enabled = en.checked; await save(); }
+  if (en) { CFG.sources[+en.dataset.en].enabled = en.checked; await saveCfg(); }
 });
 
+window.meetingsTray.onAutoRecCmd(({ action, title }) => {
+  if (action === 'start') startLocalRecording(title);
+  else if (action === 'stop') stopLocalRecording();
+});
 window.meetingsTray.onUpdate(render);
 window.meetingsTray.getState().then(render);
 </script>

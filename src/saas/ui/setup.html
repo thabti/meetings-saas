@@ -148,6 +148,19 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
 .sum dt { color: var(--muted); }
 .sum dd { margin: 0; font-weight: 500; }
 
+/* "How it works" callouts: collapsible, scannable explainers */
+.howit { margin: 14px 0 0; border: 1px solid var(--line-2); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--soft); }
+.howit > summary { list-style: none; cursor: pointer; padding: 10px 14px; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.howit > summary::-webkit-details-marker { display: none; }
+.howit > summary::before { content: '›'; color: var(--accent); font-weight: 700; display: inline-block; transition: transform .15s; }
+.howit[open] > summary::before { transform: rotate(90deg); }
+.howit .hb { padding: 0 16px 14px 30px; font-size: 13.5px; color: var(--text-2); }
+.howit .hb ol, .howit .hb ul { margin: 2px 0 8px; padding-left: 18px; display: grid; gap: 5px; }
+.howit .hb p { margin: 6px 0; }
+.howit .hb b { color: var(--text); }
+.tip { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.tip b { color: var(--text-2); }
+
 .nav { display: flex; align-items: center; gap: 10px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line-2); }
 .nav .sp { flex: 1; }
 .foot { text-align: center; font-size: 12.5px; color: var(--muted); margin-top: 16px; }
@@ -184,7 +197,10 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
         <li>Syncs your Google Calendar, Meet “Notes by Gemini” from Drive, and Gmail context automatically.</li>
         <li>Summarises each meeting with your own AI key (Claude Opus 5.5, OpenAI, OpenRouter, or Gemini), extracts actions &amp; decisions, and builds prep briefs.</li>
         <li>Keeps a searchable timeline, project portfolio, annotations, and Ask Q&amp;A across all your meetings.</li>
+        <li>Understands what meetings are <i>about</i>: search finds ideas, not just exact words, and a <b>Mind Map</b> links related meetings, people and projects automatically.</li>
+        <li>Optional <b>Mac menu-bar app</b> records calls without a bot, transcribes them on your Mac, and deletes the audio afterwards.</li>
       </ul>
+      <p class="tip">Setup takes about 3 minutes. Only your name is required; everything else can be skipped and finished later in <b>Settings</b>.</p>
       <div class="note"><b>🔒 Zero-Trust by design — nothing is readable from our side.</b> We never hold your encryption key and we can never read your meetings, transcripts, emails, actions, or AI keys. Every sensitive field in our database is encrypted with <b>AES-256-GCM</b> using a 256-bit key that only you control.</div>
     </section>
 
@@ -227,6 +243,20 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
         </div>
         <div class="msg" id="ztSetupMsg" role="status"></div>
       </div>
+
+      <details class="howit">
+        <summary>How it works, in plain English</summary>
+        <div class="hb">
+          <ol>
+            <li><b>A key just for you.</b> A random 256-bit key is created for your account. Everything sensitive is locked with it before it reaches our database.</li>
+            <li><b>Your passphrase locks that key.</b> This browser stretches your passphrase 600,000 times (PBKDF2) into a second key and uses it to wrap the first. We only ever store the wrapped copy, which is useless without your passphrase.</li>
+            <li><b>Unlocking happens here, not on our servers.</b> When you enter your passphrase, this tab unwraps the key and sends it along with each request. The server uses it in memory for that request only and never saves it.</li>
+          </ol>
+          <p><b>When you lock or close the tab,</b> the key is gone. Any request without it — including one made with a stolen cookie — gets <code>423 Locked</code> and sees nothing.</p>
+          <p><b>Skipping this step?</b> Your data is still encrypted, using a key kept in a private folder of your own Google Drive. The passphrase adds a second lock only you can open. You can turn it on later in <b>Settings</b>.</p>
+        </div>
+      </details>
+      <p class="tip">⚠️ <b>Pick a passphrase you’ll remember.</b> We never see it, so we can’t reset it for you.</p>
     </section>
 
     <!-- 3 You -->
@@ -254,6 +284,17 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
       <p class="lead">Bring your own Claude Setup Token (Pro/Max/Team) or API key (Anthropic, OpenAI, OpenRouter, Gemini). Keys are tested and encrypted before saving.</p>
       <div id="provList"></div>
       <div class="msg" id="aiMsg" role="status"></div>
+      <details class="howit">
+        <summary>Do I need my own key?</summary>
+        <div class="hb">
+          <p><b>No.</b> Providers marked <b>“Included (Platform)”</b> already work with no setup. Add your own key if you want a specific model, higher limits, or usage billed to your own account.</p>
+          <ul>
+            <li><b>Tested first:</b> “Test connection” checks a key before you save it.</li>
+            <li><b>Encrypted:</b> saved keys are sealed with your personal vault key (AES-256-GCM) while your vault is unlocked, and are never shown again in full.</li>
+            <li><b>Fallback order:</b> if one provider fails or hits a limit, the next one takes over. Reorder them anytime in <b>Settings → AI Providers</b>.</li>
+          </ul>
+        </div>
+      </details>
     </section>
 
     <!-- 5 Sources -->
@@ -304,6 +345,18 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
             <li>Open the <b>Local Models</b> tab in the tray app and click <b>Download</b> on your chosen model — or if you already have <b>Anarlog</b> installed, Meetings Sync reuses its models &amp; recordings automatically!</li>
           </ol>
         </div>
+        <details class="howit">
+          <summary>How bot-free recording keeps audio private</summary>
+          <div class="hb">
+            <ol>
+              <li><b>No bot joins your call.</b> The app records your Mac’s own microphone and system audio through macOS <b>ScreenCaptureKit</b>, so other participants see nothing new.</li>
+              <li><b>Transcribed on your Mac.</b> The Whisper model you pick above runs locally with Metal acceleration. Audio is never uploaded.</li>
+              <li><b>Audio is deleted.</b> Once the transcript is ready, the raw audio file is removed from your Mac (on by default).</li>
+              <li><b>Only text is synced</b> to your account, using a personal sync token you can revoke anytime in <b>Settings → Sync &amp; MCP</b>.</li>
+            </ol>
+            <p>Not sure which model? Start with <b>Base</b>. Choose <b>Large v3 Turbo</b> if your meetings aren’t in English. Your pick is remembered and can be changed later.</p>
+          </div>
+        </details>
       </div>
 
       <div class="box">
@@ -354,6 +407,19 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
       </div>
 
       <div class="scopes" id="gScopes"></div>
+
+      <details class="howit">
+        <summary>What Meetings can see, and what it can’t</summary>
+        <div class="hb">
+          <ul>
+            <li><b>Calendar</b> — your events and attendees, for the calendar view and prep briefs.</li>
+            <li><b>Drive</b> — Google Meet “Notes by Gemini” and files linked from invites, imported as meetings.</li>
+            <li><b>Gmail</b> — threads with the people you meet, used as background context.</li>
+            <li><b>A private app folder in your Drive</b> — the only place we write, used to keep your vault key in <i>your</i> account instead of ours.</li>
+          </ul>
+          <p>Everything else is <b>read-only</b>: Meetings can’t send email, edit documents, change events, or share files. Imported content is encrypted with your vault key, and you can revoke access anytime from your Google Account → <i>Security → Third-party access</i>.</p>
+        </div>
+      </details>
     </section>
 
     <!-- 7 Done -->
@@ -362,6 +428,14 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
       <h1 id="h-done" tabindex="-1">You’re all set</h1>
       <p class="lead">Here is your workspace summary. You can revisit <span class="mono">/setup</span> or <b>Settings</b> at any time.</p>
       <dl class="sum" id="summary"></dl>
+      <div class="box soft">
+        <h2>What happens next</h2>
+        <ul class="plain" style="margin:6px 0 0">
+          <li>New meetings are summarised automatically, with actions and decisions pulled out for you.</li>
+          <li>Each meeting gets a meaning fingerprint, so search and Ask match ideas, not only exact words. Related meetings are linked in the <b>Mind Map</b>.</li>
+          <li>Want to sync from your Mac? Create a personal sync token in <b>Settings → Sync &amp; MCP</b> for the tray app or the <code>meetings-sync</code> CLI.</li>
+        </ul>
+      </div>
       <div class="note"><b>🔒 Zero-Trust guarantee:</b> We never hold your encryption key and nothing in our database is ever readable from our side. All meetings, transcripts, actions, and AI keys are encrypted with AES-256-GCM using keys only you control.</div>
     </section>
 

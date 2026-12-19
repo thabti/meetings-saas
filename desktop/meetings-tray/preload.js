@@ -8,5 +8,19 @@ contextBridge.exposeInMainWorld('meetingsTray', {
   pickPath: (opts) => ipcRenderer.invoke('pick-path', opts),
   syncNow: () => ipcRenderer.invoke('sync-now'),
   openDashboard: () => ipcRenderer.invoke('open-dashboard'),
+
+  // Local Whisper model manager
+  getModels: () => ipcRenderer.invoke('get-models'),
+  downloadModel: (modelId) => ipcRenderer.invoke('download-model', modelId),
+  selectModel: (modelId) => ipcRenderer.invoke('select-model', modelId),
+  deleteModel: (modelId) => ipcRenderer.invoke('delete-model', modelId),
+
+  // Privacy-first local audio recording & transcription
+  recStart: (title) => ipcRenderer.invoke('rec-start', title),
+  recChunk: (pcm16Buffer) => ipcRenderer.send('rec-chunk', pcm16Buffer),
+  recFinish: (title) => ipcRenderer.invoke('rec-finish', title),
+
   onUpdate: (cb) => ipcRenderer.on('status-update', (_e, data) => cb(data)),
+  onModelProgress: (cb) => ipcRenderer.on('model-progress', (_e, data) => cb(data)),
+  onAutoRecCmd: (cb) => ipcRenderer.on('auto-rec-cmd', (_e, data) => cb(data)),
 });

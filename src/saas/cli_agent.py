@@ -42,8 +42,9 @@ DROP_DIR = HOME / "Meetings" / "Drop"
 PLIST_PATH = HOME / "Library" / "LaunchAgents" / "com.meetings.sync.plist"
 
 ANARLOG_PATHS = [
+    HOME / "Library" / "Application Support" / "anarlog" / "app.db",
+    HOME / "Library" / "Application Support" / "Anarlog" / "app.db",
     HOME / "Library" / "Application Support" / "Anarlog" / "anarlog.db",
-    HOME / "Library" / "Application Support" / "com.anarlog.app" / "anarlog.db",
 ]
 GRANOLA_PATHS = [
     HOME / "Library" / "Application Support" / "Granola" / "cache-v3.json",

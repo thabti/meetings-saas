@@ -1324,6 +1324,20 @@ mark.hl { cursor: pointer; }
 .set-card { background: var(--surface); border: 1px solid var(--line); border-radius: 13px; padding: 16px 18px; margin-top: 16px; max-width: 860px; }
 .set-card .label { margin: 0 0 6px; }
 .set-card .setrow:last-child { border-bottom: 0; padding-bottom: 2px; }
+/* Settings explainers: a one-line intro under each section label + a collapsible "How it works" callout */
+.set-intro { color: var(--text-2); font-size: 13.5px; line-height: 1.55; margin: 2px 0 10px; max-width: 720px; }
+.howit { margin: 10px 0 12px; border: 1px solid var(--line-2); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--soft); max-width: 820px; }
+.howit > summary { list-style: none; cursor: pointer; padding: 9px 13px; font-size: 13px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.howit > summary::-webkit-details-marker { display: none; }
+.howit > summary::before { content: '›'; color: var(--accent); font-weight: 700; transition: transform .15s; display: inline-block; }
+.howit[open] > summary::before { transform: rotate(90deg); }
+.howit > summary .muted { font-weight: 400; }
+.howit .hb { padding: 0 14px 12px 28px; font-size: 13px; color: var(--text-2); line-height: 1.55; }
+.howit .hb ol, .howit .hb ul { margin: 2px 0 8px; padding-left: 18px; display: grid; gap: 4px; }
+.howit .hb p { margin: 6px 0; }
+.howit .hb b { color: var(--text); font-weight: 600; }
+.howit .hb code { font-size: 12px; background: var(--soft-2); padding: 1px 5px; border-radius: 4px; }
+.howit .hb .hnote { margin-top: 8px; padding: 7px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-2); font-size: 12.5px; }
 .zt-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(24,22,18,.62); backdrop-filter: blur(8px); display: grid; place-items: center; padding: 20px; }
 .zt-overlay[hidden] { display: none; }
 .zt-box { width: min(430px, 94vw); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 28px 26px; box-shadow: 0 24px 60px rgba(0,0,0,.28); }
@@ -5235,11 +5249,35 @@ function viewSettings() {
           <input id="ztNewPass2" type="password" placeholder="Confirm passphrase" style="height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;width:160px">
           <button class="btn2" id="saasEnableZT" style="background:var(--ink);color:#fff;border-color:var(--ink)">Enable Zero-Trust</button></div><div class="muted small" id="saasZTMsg" style="margin-top:4px"></div>`);
 
+  const vaultHow = `<details class="howit"><summary>How the vault works <span class="muted">· 30-second read</span></summary><div class="hb">
+      <ol>
+        <li><b>One key per account.</b> When you first sign in, a random 256-bit <b>Data Encryption Key (DEK)</b> is created for you. Every sensitive field — meeting titles, summaries, transcripts, actions, decisions, events, chats and your AI keys — is sealed with it using <code>AES-256-GCM</code>, bound to your user ID so ciphertext can’t be copied into another account.</li>
+        <li><b>Where the key lives.</b> By default the DEK is kept in a hidden, app-only folder in <b>your own Google Drive</b> (<code>appDataFolder</code>) and handed to your browser in a sealed session cookie. It is never written to our database or our cloud secrets.</li>
+        <li><b>Strict Zero-Trust (passphrase).</b> Your browser stretches your passphrase with <code>PBKDF2-SHA256</code> × 600,000 and uses the result to wrap the DEK. We store only the wrapped (locked) copy. The passphrase itself never leaves this device, and the vault cookie is removed.</li>
+        <li><b>Using your data.</b> While the vault is unlocked, this tab attaches the DEK to each request. The server uses it in memory to read and write that one request, then forgets it.</li>
+      </ol>
+      <p><b>When the vault is locked</b> — you clicked <i>Lock Vault Now</i>, closed the tab, or someone replays a stolen session cookie — every data request is refused with <code>423 Locked</code>. Nothing is decrypted until you enter your passphrase again.</p>
+      <div class="hnote">Choose a passphrase you’ll remember: we never see it, so we can’t reset it for you.</div>
+    </div></details>`;
+
+  const searchCard = `<section class="set-card"><p class="label">Semantic Search &amp; Mind Map</p>
+      <p class="set-intro">Meetings understands what your meetings are <i>about</i>, not just the words in them, and links related ones together for you.</p>
+      ${row('Hybrid search', 'Every meeting gets a meaning fingerprint (an embedding). Search and Ask blend that with classic full-text matching, so “pricing rollout” also finds the call where you discussed “new plan tiers”.', '<span class="muted small">Automatic</span>')}
+      ${row('Automatic topic linking', 'Meetings that are strongly similar are connected in the Mind Map, alongside the people, projects and decisions they share. Click a node to jump to it.', '<button class="btn2" data-tab="graph">Open Mind Map</button>')}
+      <details class="howit"><summary>Which model creates the embeddings?</summary><div class="hb">
+        <p>If you’ve added an <b>OpenAI</b> or <b>Gemini</b> key, Meetings uses their embedding models for the richest matches. Without one, a built-in <b>offline semantic model</b> still works — no key, no network call, and nothing leaves our servers.</p>
+        <p>Embeddings refresh as new meetings arrive. Use <b>Rebuild embeddings</b> on the Mind Map after adding a new AI key to upgrade older meetings.</p>
+      </div></details>
+    </section>`;
+
   const accountPane = `${hero}
     <section class="set-card"><p class="label">Zero-Trust &amp; Zero-Knowledge Security</p>
+      <p class="set-intro">Your meetings are encrypted with a key only you control. We store the locked boxes; we never keep the key that opens them.</p>
+      ${vaultHow}
       ${vaultRow}
       ${ztRow}
     </section>
+    ${searchCard}
     <section class="set-card"><p class="label">Profile</p>
       ${row('Display name', 'Actions assigned to this name count as yours across Home and Actions.',
         `<div style="display:flex;gap:6px;justify-content:flex-end;align-items:center">
@@ -5258,7 +5296,7 @@ function viewSettings() {
   const pane = tab === 'setup' ? setupSection()
     : tab === 'google' ? googleSection(row)
     : tab === 'agent' ? `${syncAgentSection(row)}${mcpSection(row)}`
-    : tab === 'usage' ? `<div id="usagePane">${usageSection()}</div>`
+    : tab === 'usage' ? `<p class="set-intro" style="margin-top:18px">A plain record of what ran on your behalf: AI calls per provider, Google Workspace requests, and any errors. Use it to spot a key that keeps hitting limits or a sync that’s failing.</p><div id="usagePane">${usageSection()}</div>`
     : accountPane;
 
   return `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h1>Settings</h1><span class="muted small">Meetings Cloud · Neon DB</span></div>
@@ -5358,6 +5396,7 @@ function setupSection() {
   }).join('');
 
   return `<section class="setsec"><p class="label">Setup wizard</p>
+    <p class="set-intro">Each step below shows where you stand. A green dot means it’s done; amber means it still needs you.</p>
     <p class="muted small" style="margin:2px 0 10px">Go back through any step: each opens the setup wizard at that step, and your changes apply right away.</p>
     <div class="ssteps">
       ${step('you', 'You', esc(u.name || u.email || 'Name not set'), !!(u.name || ME))}
@@ -5374,7 +5413,15 @@ function setupSection() {
       `<div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap"><button class="btn2" data-open-notedlg>+ Add note / transcript</button><button class="btn2" id="saasDemoBtn">Load demo meetings</button><a class="btn2" href="/api/backup/export" style="text-decoration:none">Export JSON</a></div><div class="muted small" id="saasDemoMsg" style="margin-top:4px"></div>`)}
   </section>
   <section class="setsec"><p class="label">AI Providers (BYOK)</p>
-    <p class="muted small" style="margin:2px 0 8px">Use the included Platform AI or add your own key. Your keys are encrypted at rest (Fernet AES) and always tried in the order below.</p>
+    <p class="set-intro">AI writes your summaries, pulls out actions and decisions, prepares briefs and answers Ask. Use the AI included with your plan, bring your own key, or both.</p>
+    <details class="howit"><summary>How providers, keys and fallback order work</summary><div class="hb">
+      <ul>
+        <li><b>Your own key (BYOK)</b> — usage is billed to your provider account and you choose the model. Keys are tested before they’re saved.</li>
+        <li><b>Platform AI</b> — included models we run for you. Leave “Use included Platform AI fallback” on so work keeps going if your own key hits a limit or is missing.</li>
+        <li><b>Fallback order</b> — providers are tried top to bottom. If one fails or is rate-limited, the next one takes over. Use ↑ ↓ to reorder.</li>
+      </ul>
+      <p><b>How your keys are protected.</b> While your vault is unlocked, each key is sealed with your personal vault key (<code>AES-256-GCM</code>) before it’s stored, so it’s unreadable without you. If the vault isn’t set up yet, keys are still encrypted at rest with a server key. Either way, only the last few characters are ever shown back.</p>
+    </div></details>
     ${banner}
     <div class="ai-cards">${provCards || '<p class="muted small">No providers loaded.</p>'}</div>
   </section>`;
@@ -5500,7 +5547,18 @@ function googleSection(row) {
     ${g.connected ? '<button class="btn2" id="saasGoogleSyncBtn">Sync now</button>' : ''}
   </div><div class="muted small" id="saasGoogleSyncMsg" style="margin-top:4px"></div>`;
   return `<section class="setsec"><p class="label">Google Workspace (OAuth)</p>
+    <p class="set-intro">Connecting Google lets Meetings bring in your calendar, Gemini’s meeting notes and the emails around each meeting — so prep briefs and summaries have the full picture.</p>
     ${row('Google account', g.connected ? `Connected as <b>${esc(u.email || '')}</b>. Tokens are encrypted at rest in Neon PostgreSQL.` : 'Connect your Google account to sync Calendar events, Meet “Notes by Gemini” from Drive, and Gmail context.', actions)}
+    <details class="howit"><summary>What Meetings can and can’t do with your Google account</summary><div class="hb">
+      <ul>
+        <li><b>Calendar</b> (read-only) — upcoming events, attendees and Meet links for the calendar view and prep briefs.</li>
+        <li><b>Drive</b> (read-only) — finds Google Meet “Notes by Gemini” and files linked from your invites, and imports them as meetings.</li>
+        <li><b>Gmail</b> (read-only) — related threads with attendees, used as context. Meetings can’t send, delete or label email.</li>
+        <li><b>Docs, Sheets, Slides, Contacts, Tasks</b> (read-only) — linked documents and proper attendee names.</li>
+        <li><b>Drive app folder</b> — a hidden folder only this app can see, used to keep your vault key in <i>your</i> Drive instead of our database.</li>
+      </ul>
+      <p>Meetings never edits, shares or deletes anything in your Workspace. Your Google sign-in tokens are encrypted at rest, and you can revoke access anytime from your Google Account → <i>Security → Third-party access</i>.</p>
+    </div></details>
     ${table}
   </section>`;
 }
@@ -5535,6 +5593,7 @@ function mcpSection(row) {
   const ro = (MCPST?.tools || []).filter(t => t.annotations?.readOnlyHint), wr = (MCPST?.tools || []).filter(t => !t.annotations?.readOnlyHint);
   const chip = t => `<span class="mtool ${t.annotations?.openWorldHint ? 'job' : t.annotations?.readOnlyHint ? '' : 'wr'}" title="${esc(t.description)}">${esc(t.name)}</span>`;
   return `<section class="setsec"><p class="label">MCP server · AI apps</p>
+    <p class="set-intro">MCP lets AI assistants like Claude, Cursor or Codex read your meetings and update actions for you, so you can ask “what do I owe this week?” right inside the tool you already use. Pick your app below and paste the snippet.</p>
     ${row('Status', 'Claude and other AI apps on this Mac read your meetings, actions and projects, and can update actions and start jobs.', `${st} <button class="more" data-mcpcheck>Check</button>`)}
     ${row('Endpoint', 'Streamable HTTP, this Mac only (other websites are refused). No token.', `<code>${esc(c.url)}</code> <button class="cic" data-cptxt="${esc(c.url)}" title="Copy">${CPICON}</button>`)}
     <div class="mcpcfg"><div class="seg">${MCPCLIENTS.map(([k, l]) => `<button data-mcpc="${k}" class="${cur[0] === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -7084,11 +7143,29 @@ function syncAgentSection(row) {
   </div>`).join('');
   const cmd = `MEETINGS_TOKEN="${NEW_TOK || '<YOUR_TOKEN>'}" curl -fsSL ${origin}/cli/install.sh | sh`;
   return `<section class="setsec"><p class="label">macOS Menu-Bar Tray App (Electron)</p>
-    <p class="muted small" style="margin:2px 0 10px">Runs quietly in your Mac top menu bar, lets you pick custom paths for <b>Anarlog</b>, <b>Granola</b>, and any <b>Drop Folders</b> (Zoom, Teams, Otter, Fireflies), and automatically pushes new meetings to Meetings Cloud.</p>
+    <p class="set-intro">A small app in your Mac’s menu bar that records calls <b>without a bot joining</b>, transcribes them on your Mac, and sends the text to Meetings Cloud. It also picks up notes from <b>Anarlog</b>, <b>Granola</b> and any <b>drop folders</b> (Zoom, Teams, Otter, Fireflies exports).</p>
     <div class="ai-banner ok"><div><b>Included in repo:</b> <code>desktop/meetings-tray/</code> · Native Mac tray icon + Finder folder picker + auto-watcher.</div>
       <code>cd desktop/meetings-tray &amp;&amp; npm install &amp;&amp; npm start</code></div>
+    <details class="howit"><summary>How bot-free recording and local transcription work</summary><div class="hb">
+      <ol>
+        <li><b>Detects the call.</b> When Zoom, Google Meet, Teams or FaceTime starts using your microphone, the tray app offers to record.</li>
+        <li><b>Records your Mac’s own audio.</b> Your mic plus system audio is captured through macOS <b>ScreenCaptureKit</b> — nobody else sees a bot or “recorder” participant in the call.</li>
+        <li><b>Transcribes on-device.</b> A local <b>Whisper</b> model (<code>q8_0</code> quantized, Metal-accelerated on Apple silicon) turns audio into text. Nothing is uploaded at this step.</li>
+        <li><b>Cleans up.</b> The raw audio file is deleted from your Mac as soon as transcription finishes (on by default). Only the transcript is sent to Meetings, over your sync token.</li>
+      </ol>
+      <p><b>Already use Anarlog?</b> The tray app finds the Whisper models Anarlog has downloaded and reuses them, so there’s nothing extra to download. It can also import your existing Anarlog sessions.</p>
+      <p><b>Choosing a model:</b> <i>Tiny</i> (42 MB) is fastest · <i>Base</i> (78 MB) is the recommended balance · <i>Small</i> (252 MB) handles accents and jargon better · <i>Large v3 Turbo</i> (834 MB) covers 99 languages. You can switch anytime in the tray app’s <b>Local Models</b> tab. Requires <code>brew install whisper-cpp</code> once.</p>
+    </div></details>
   </section>
   <section class="setsec"><p class="label">Personal Sync Tokens</p>
+    <p class="set-intro">A sync token is a password just for one device. The tray app or CLI uses it to upload meetings to your account — it can’t sign in to the dashboard or touch your Google account.</p>
+    <details class="howit"><summary>Keeping tokens safe</summary><div class="hb">
+      <ul>
+        <li>Create <b>one token per device</b> (e.g. “MacBook Pro”), so you can see when each last synced.</li>
+        <li>The full token is shown <b>only once</b>. We store a one-way hash of it, so we can check it but never show it again.</li>
+        <li>Lost a laptop? Click <b>Revoke</b> and that device stops syncing immediately. Nothing else is affected.</li>
+      </ul>
+    </div></details>
     ${row('Generate a sync token', 'Authenticate the Mac Tray App or CLI without sharing your Google password. Tokens are hashed in Neon PostgreSQL.',
       `<div style="display:flex;gap:6px;justify-content:flex-end"><input id="tokNameIn" placeholder="e.g. MacBook Pro" style="height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;width:180px"><button class="btn2" id="tokGenBtn" style="background:var(--ink);color:#fff;border-color:var(--ink)">Generate token</button></div>`)}
     ${NEW_TOK ? `<div class="tokbox"><div style="font-family:Geist,sans-serif;font-weight:600;margin-bottom:4px;color:var(--green)">✓ Copy this token now — it won’t be shown again:</div>${esc(NEW_TOK)} <button class="btn2" data-cptxt="${esc(NEW_TOK)}" style="margin-left:8px;height:24px">Copy</button></div>` : ''}
@@ -7096,6 +7173,7 @@ function syncAgentSection(row) {
   </section>
   <section class="setsec"><p class="label">Or install the zero-dependency Background CLI</p>
     <p class="muted small" style="margin:2px 0 8px">Installs <code>~/.local/bin/meetings-sync</code> and a macOS <code>launchd</code> background service watching Anarlog, Granola, and <code>~/Meetings/Drop</code>.</p>
+    <p class="set-intro">Prefer no app at all? The CLI does the importing part of the tray app (no recording) from the Terminal. It starts at login, checks for new notes in the background, and uploads only what’s new. Generate a token above first: it’s filled into the command for you.</p>
     <div class="mcppre"><pre>${esc(cmd)}</pre><button class="btn2" data-cptxt="${esc(cmd)}">Copy</button></div>
   </section>`;
 }

@@ -1,10 +1,12 @@
-const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, nativeImage, Notification, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, dialog, ipcMain, nativeImage, Notification, session, shell, desktopCapturer } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { MeetingDetector } = require('./detector');
+const { detectAnarlogInstallation, checkWhisperInstalled, listModels, downloadModel, deleteModel, transcribeWav } = require('./transcriber');
 
 const HOME = os.homedir();
 const DEFAULT_SOURCES = [
@@ -12,7 +14,7 @@ const DEFAULT_SOURCES = [
     id: 'anarlog',
     kind: 'anarlog',
     name: 'Anarlog',
-    path: path.join(HOME, 'Library', 'Application Support', 'Anarlog', 'anarlog.db'),
+    path: path.join(HOME, 'Library', 'Application Support', 'anarlog', 'app.db'),
     enabled: true,
   },
   {
@@ -36,9 +38,13 @@ let win = null;
 let timer = null;
 let syncing = false;
 let lastLog = [];
+let detectedCall = null;
+let recState = { active: false, transcribing: false, file: '', bytes: 0, title: '', startedAt: null, stream: null };
 
 const cfgPath = () => path.join(app.getPath('userData'), 'config.json');
 const statePath = () => path.join(app.getPath('userData'), 'state.json');
+const modelsDir = () => path.join(app.getPath('userData'), 'models');
+const recsDir = () => path.join(app.getPath('userData'), 'recordings');
 
 function readJson(p, fallback) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; }
@@ -57,6 +63,9 @@ function getConfig() {
     userName: saved.userName || '',
     intervalSec: saved.intervalSec || 60,
     launchAtLogin: Boolean(saved.launchAtLogin),
+    detectMode: saved.detectMode || 'notify', // 'off' | 'notify' | 'auto'
+    activeModel: saved.activeModel || 'base.en-q8_0',
+    deleteAudioAfterTranscribe: saved.deleteAudioAfterTranscribe !== false,
     sources: Array.isArray(saved.sources) && saved.sources.length ? saved.sources : DEFAULT_SOURCES,
   };
 }
@@ -126,30 +135,78 @@ function collectGranola(filePath) {
   return items;
 }
 
+function formatAnarlogWords(wordsJson) {
+  try {
+    const words = JSON.parse(wordsJson || '[]');
+    if (!Array.isArray(words) || !words.length) return '';
+    const turns = [];
+    let curSpk = null, curTxt = [];
+    for (const w of words) {
+      if (!w || typeof w !== 'object') continue;
+      const txt = String(w.punctuated_word || w.text || w.word || '').trim();
+      if (!txt) continue;
+      const spk = w.speaker ?? w.speaker_index ?? w.channel ?? 'Speaker';
+      if (spk !== curSpk && curTxt.length) {
+        turns.push(`**Speaker ${curSpk}:** ${curTxt.join(' ')}`);
+        curTxt = [];
+      }
+      curSpk = spk;
+      curTxt.push(txt);
+    }
+    if (curTxt.length) turns.push(`**Speaker ${curSpk}:** ${curTxt.join(' ')}`);
+    return turns.join('\n\n');
+  } catch {
+    return '';
+  }
+}
+
 function collectAnarlog(dbPath) {
   const items = [];
   if (!dbPath || !fs.existsSync(dbPath)) return items;
   try {
-    // Use macOS built-in sqlite3 CLI (zero native Node modules required!)
-    const tablesOut = execFileSync('sqlite3', [dbPath, "SELECT name FROM sqlite_master WHERE type='table';"], { encoding: 'utf8', timeout: 5000 });
-    const tables = tablesOut.split(/\r?\n/).map(s => s.trim());
-    const tbl = tables.includes('sessions') ? 'sessions' : (tables.includes('meetings') ? 'meetings' : '');
-    if (!tbl) return items;
-    const jsonOut = execFileSync('sqlite3', ['-json', dbPath, `SELECT * FROM ${tbl} ORDER BY rowid DESC LIMIT 60;`], { encoding: 'utf8', timeout: 8000, maxBuffer: 20 * 1024 * 1024 });
-    const rows = JSON.parse(jsonOut || '[]');
-    for (const r of rows) {
-      const content = String(r.transcript || r.content || r.notes || '').trim();
+    const q = (sql) => {
+      const out = execFileSync('sqlite3', ['-readonly', '-json', dbPath, sql], {
+        encoding: 'utf8',
+        timeout: 8000,
+        maxBuffer: 25 * 1024 * 1024,
+      });
+      return JSON.parse(out || '[]');
+    };
+    const sessions = q("SELECT id, title, started_at, created_at, ended_at FROM sessions WHERE deleted_at IS NULL ORDER BY COALESCE(started_at, created_at) DESC LIMIT 60;");
+    for (const s of sessions) {
+      const sid = String(s.id || '').replace(/'/g, "''");
+      if (!sid) continue;
+      let trText = '';
+      try {
+        const trs = q(`SELECT words_json FROM transcripts WHERE session_id='${sid}' AND deleted_at IS NULL ORDER BY started_at_ms;`);
+        trText = trs.map(t => formatAnarlogWords(t.words_json)).filter(Boolean).join('\n\n');
+      } catch {}
+      let docText = '';
+      try {
+        const docs = q(`SELECT body_format, body FROM session_documents WHERE session_id='${sid}' AND deleted_at IS NULL ORDER BY sort_order, created_at;`);
+        docText = docs.map(d => {
+          if (!d.body) return '';
+          if (String(d.body_format || '').includes('json')) {
+            try { return extractProseMirror(JSON.parse(d.body)); } catch { return ''; }
+          }
+          return String(d.body);
+        }).filter(Boolean).join('\n\n');
+      } catch {}
+      const content = [docText, trText].filter(Boolean).join('\n\n').trim();
       if (content.length < 30) continue;
-      const sid = String(r.id || r.session_id || contentHash(content));
-      const title = String(r.title || 'Anarlog Meeting').trim();
-      const date = String(r.created_at || r.date || new Date().toISOString()).slice(0, 10);
+      let attendees = [];
+      try {
+        const ppl = q(`SELECT COALESCE(NULLIF(p.display_name,''), NULLIF(h.name,''), NULLIF(p.email,''), h.email) AS name FROM session_participants p LEFT JOIN humans h ON h.id=p.human_id AND h.deleted_at IS NULL WHERE p.session_id='${sid}' AND p.deleted_at IS NULL;`);
+        attendees = ppl.map(p => p.name).filter(Boolean).slice(0, 20);
+      } catch {}
+      const date = String(s.started_at || s.created_at || new Date().toISOString()).slice(0, 10);
       items.push({
-        external_id: `anarlog:${sid}`,
+        external_id: `anarlog:${s.id}`,
         source: 'anarlog',
-        title,
+        title: String(s.title || 'Anarlog Meeting').trim(),
         meeting_date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10),
         content: content.slice(0, 140000),
-        attendees: [],
+        attendees,
       });
     }
   } catch (err) {
@@ -384,14 +441,181 @@ function toggleWindow(forceShow = false) {
 
 function broadcast() {
   if (win && !win.isDestroyed()) {
+    const cfg = getConfig();
+    const sources = cfg.sources.map(s => ({ ...s, exists: Boolean(s.path && fs.existsSync(s.path)) }));
     win.webContents.send('status-update', {
-      config: getConfig(),
+      config: { ...cfg, sources },
       state: getSyncState(),
       syncing,
+      anarlog: detectAnarlogInstallation(),
+      detectedCall,
+      recording: { active: recState.active, transcribing: recState.transcribing, title: recState.title, startedAt: recState.startedAt },
       logs: lastLog,
     });
   }
 }
+
+// ---------- WAV Header Helper (16 kHz, 16-bit PCM, Mono — native whisper.cpp format) ----------
+
+function makeWavHeader(dataBytes, sampleRate = 16000) {
+  const buf = Buffer.alloc(44);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);        // PCM chunk size
+  buf.writeUInt16LE(1, 20);         // PCM format
+  buf.writeUInt16LE(1, 22);         // Mono
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataBytes, 40);
+  return buf;
+}
+
+ipcMain.handle('get-models', async () => {
+  const cfg = getConfig();
+  const runtime = await checkWhisperInstalled();
+  return { runtime, models: listModels(modelsDir(), cfg.activeModel) };
+});
+
+ipcMain.handle('download-model', async (_e, modelId) => {
+  try {
+    const res = await downloadModel(modelsDir(), modelId, (prog) => {
+      if (win && !win.isDestroyed()) win.webContents.send('model-progress', prog);
+    });
+    const cfg = getConfig();
+    cfg.activeModel = modelId;
+    writeJson(cfgPath(), cfg);
+    addLog(`Downloaded local Whisper model: ${modelId}`);
+    return res;
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('select-model', (_e, modelId) => {
+  const cfg = getConfig();
+  cfg.activeModel = modelId;
+  writeJson(cfgPath(), cfg);
+  return { ok: true };
+});
+
+ipcMain.handle('delete-model', (_e, modelId) => {
+  deleteModel(modelsDir(), modelId);
+  addLog(`Removed local model: ${modelId}`);
+  return { ok: true };
+});
+
+ipcMain.handle('rec-start', (_e, title) => {
+  fs.mkdirSync(recsDir(), { recursive: true });
+  const id = `rec-${Date.now()}`;
+  const file = path.join(recsDir(), `${id}.wav`);
+  const ws = fs.createWriteStream(file);
+  ws.write(makeWavHeader(0));
+  recState = {
+    active: true,
+    transcribing: false,
+    file,
+    bytes: 0,
+    title: String(title || (detectedCall && detectedCall.title) || 'Recorded Meeting').trim(),
+    startedAt: new Date().toISOString(),
+    stream: ws,
+  };
+  updateTray('● REC');
+  addLog(`Recording started: ${recState.title}`);
+  broadcast();
+  return { ok: true, file };
+});
+
+ipcMain.on('rec-chunk', (_e, chunk) => {
+  if (!recState.active || !recState.stream) return;
+  const buf = Buffer.from(chunk);
+  recState.stream.write(buf);
+  recState.bytes += buf.length;
+});
+
+ipcMain.handle('rec-finish', async (_e, customTitle) => {
+  if (!recState.active) return { ok: false, error: 'Not recording' };
+  const wavFile = recState.file;
+  const dataBytes = recState.bytes;
+  const title = String(customTitle || recState.title || 'Recorded Meeting').trim();
+  const ws = recState.stream;
+  recState.active = false;
+  recState.stream = null;
+  recState.transcribing = true;
+  updateTray('Transcribing…');
+  broadcast();
+
+  await new Promise((res) => ws.end(res));
+  // Patch final RIFF/data lengths in the 44-byte WAV header
+  try {
+    const fd = fs.openSync(wavFile, 'r+');
+    fs.writeSync(fd, makeWavHeader(dataBytes), 0, 44, 0);
+    fs.closeSync(fd);
+  } catch {}
+
+  const cfg = getConfig();
+  const models = listModels(modelsDir(), cfg.activeModel);
+  const chosen = models.find(m => m.active && m.installed) || models.find(m => m.installed);
+  if (!chosen) {
+    recState.transcribing = false;
+    updateTray('');
+    addLog('Recording saved, but no local Whisper model is downloaded yet.');
+    broadcast();
+    return { ok: false, error: 'Download a local Whisper model in the Models tab first.' };
+  }
+
+  try {
+    addLog(`Transcribing locally with ${chosen.name}…`);
+    const transcript = await transcribeWav(wavFile, chosen.path);
+    if (cfg.deleteAudioAfterTranscribe) {
+      try { fs.unlinkSync(wavFile); } catch {}
+    }
+    if (!transcript || transcript.length < 10) {
+      recState.transcribing = false;
+      updateTray('');
+      addLog('Recording finished (no speech detected).');
+      broadcast();
+      return { ok: true, empty: true };
+    }
+    // Push local transcript to Meetings Cloud for AI summary, actions & Mind Map!
+    if (cfg.serverUrl && cfg.token) {
+      const resp = await fetch(cfg.serverUrl.replace(/\/+$/, '') + '/api/sync/ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.token}` },
+        body: JSON.stringify({
+          external_id: `local-rec:${path.basename(wavFile, '.wav')}`,
+          source: 'local_recorder',
+          title,
+          meeting_date: new Date().toISOString().slice(0, 10),
+          content: transcript,
+          attendees: [],
+        }),
+      });
+      if (resp.ok) {
+        addLog(`✓ Transcribed locally & synced: ${title}`);
+        if (Notification.isSupported()) {
+          new Notification({ title: 'Meeting Transcribed', body: `“${title}” transcribed locally and synced to Meetings Cloud.` }).show();
+        }
+      } else {
+        addLog(`Transcribed locally, sync returned HTTP ${resp.status}`);
+      }
+    }
+    recState.transcribing = false;
+    updateTray('');
+    broadcast();
+    return { ok: true, chars: transcript.length };
+  } catch (err) {
+    recState.transcribing = false;
+    updateTray('');
+    addLog(`Transcription error: ${err.message}`);
+    broadcast();
+    return { ok: false, error: err.message };
+  }
+});
 
 function scheduleLoop() {
   if (timer) clearInterval(timer);
@@ -402,7 +626,15 @@ function scheduleLoop() {
 ipcMain.handle('get-state', () => {
   const cfg = getConfig();
   const sources = cfg.sources.map(s => ({ ...s, exists: Boolean(s.path && fs.existsSync(s.path)) }));
-  return { config: { ...cfg, sources }, state: getSyncState(), syncing, logs: lastLog };
+  return {
+    config: { ...cfg, sources },
+    state: getSyncState(),
+    syncing,
+    anarlog: detectAnarlogInstallation(),
+    detectedCall,
+    recording: { active: recState.active, transcribing: recState.transcribing, title: recState.title, startedAt: recState.startedAt },
+    logs: lastLog,
+  };
 });
 
 ipcMain.handle('save-config', (_e, next) => {
@@ -443,11 +675,54 @@ app.on('before-quit', () => { app.isQuitting = true; });
 
 app.whenReady().then(() => {
   if (process.platform === 'darwin' && app.dock) app.dock.hide();
+
+  // Enable macOS ScreenCaptureKit bot-free system audio loopback inside Electron
+  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+    try {
+      const sources = await desktopCapturer.getSources({ types: ['screen'] });
+      callback({ video: sources[0], audio: 'loopback' });
+    } catch {
+      callback({});
+    }
+  });
+
   tray = new Tray(makeTrayIcon());
-  tray.setToolTip('Meetings Sync — Auto-imports Anarlog, Granola & Drop Folders');
+  tray.setToolTip('Meetings Sync — Bot-Free Local Recorder & Multi-Source Importer');
   tray.on('click', () => toggleWindow());
   updateTray();
   scheduleLoop();
+
+  // Smart meeting start/stop detector (Anarlog-style)
+  const detector = new MeetingDetector({
+    onStart: (call) => {
+      detectedCall = call;
+      const cfg = getConfig();
+      addLog(`Meeting detected: ${call.app} (${call.title})`);
+      if (cfg.detectMode === 'auto' && !recState.active) {
+        toggleWindow(true);
+        if (win && !win.isDestroyed()) win.webContents.send('auto-rec-cmd', { action: 'start', title: call.title });
+      } else if (cfg.detectMode === 'notify' && !recState.active && Notification.isSupported()) {
+        const n = new Notification({ title: `${call.app} meeting detected`, body: `Click to start local bot-free recording for “${call.title}”.` });
+        n.on('click', () => toggleWindow(true));
+        n.show();
+      }
+      broadcast();
+    },
+    onStop: (call) => {
+      detectedCall = null;
+      const cfg = getConfig();
+      addLog(`Meeting ended: ${call.app}`);
+      if (cfg.detectMode === 'auto' && recState.active && win && !win.isDestroyed()) {
+        win.webContents.send('auto-rec-cmd', { action: 'stop' });
+      }
+      broadcast();
+    },
+    onTick: (call) => {
+      detectedCall = call;
+    },
+  });
+  detector.start(5000);
+
   const cfg = getConfig();
   if (!cfg.serverUrl || !cfg.token) toggleWindow(true);
   else runSync();
