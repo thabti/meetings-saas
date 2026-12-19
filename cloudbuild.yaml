@@ -1,0 +1,54 @@
+# Google Cloud Build pipeline: build Docker image -> push to Artifact Registry -> deploy to Cloud Run
+# Manual run:
+#   gcloud builds submit --project=meetings-518214 --config=cloudbuild.yaml .
+substitutions:
+  _REGION: europe-west3
+  _REPO: meetings-saas
+  _SERVICE: meetings-saas
+  _ALLOW_DEV_LOGIN: "true"
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    id: build-image
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app:${BUILD_ID}
+      - -t
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app:latest
+      - .
+
+  - name: gcr.io/cloud-builders/docker
+    id: push-image
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    id: deploy-cloud-run
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app:${BUILD_ID}
+      - --region=${_REGION}
+      - --platform=managed
+      - --service-account=meetings-saas-run@${PROJECT_ID}.iam.gserviceaccount.com
+      - --allow-unauthenticated
+      - --execution-environment=gen2
+      - --memory=1Gi
+      - --cpu=1
+      - --min-instances=0
+      - --max-instances=5
+      - --timeout=300
+      - --set-env-vars=COOKIE_SECURE=true,ALLOW_DEV_LOGIN=${_ALLOW_DEV_LOGIN}
+      - --set-secrets=DATABASE_URL=meetings-saas-database-url:latest,SESSION_SECRET=meetings-saas-session-secret:latest,SAAS_ENCRYPTION_KEY=meetings-saas-encryption-key:latest
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app:${BUILD_ID}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO}/app:latest
+
+options:
+  logging: CLOUD_LOGGING_ONLY

@@ -1,0 +1,58 @@
+name: Deploy to Cloud Run (Europe)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  GCP_PROJECT: meetings-518214
+  GCP_REGION: europe-west3
+  SERVICE_NAME: meetings-saas
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --upgrade pip && pip install -r requirements.txt ruff
+      - run: ruff check --select F,E9 src/saas tests_saas
+      - run: PYTHONPATH=src pytest tests_saas/test_saas_unit.py -v
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT }}
+
+      - name: Build & Deploy via Cloud Build (europe-west3)
+        run: |
+          gcloud builds submit \
+            --project="${GCP_PROJECT}" \
+            --region="${GCP_REGION}" \
+            --config=cloudbuild.yaml \
+            --substitutions=_REGION="${GCP_REGION}",_SERVICE="${SERVICE_NAME}" \
+            .
+
+      - name: Verify live Cloud Run healthz
+        run: |
+          URL="$(gcloud run services describe "${SERVICE_NAME}" --project="${GCP_PROJECT}" --region="${GCP_REGION}" --format='value(status.url)')"
+          echo "Deployed URL: ${URL}"
+          curl -fsS "${URL}/healthz"
