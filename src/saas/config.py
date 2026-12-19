@@ -17,6 +17,8 @@ DEFAULT_GOOGLE_SCOPES: tuple[str, ...] = (
     "https://www.googleapis.com/auth/calendar.readonly",
     # Drive: import Google Meet "Notes by Gemini", transcripts, and shared attachments
     "https://www.googleapis.com/auth/drive.readonly",
+    # Drive appDataFolder: zero-knowledge per-user AES-256-GCM vault key custody (never stored in our DB)
+    "https://www.googleapis.com/auth/drive.appdata",
     # Docs / Sheets / Slides: read linked meeting docs & presentations
     "https://www.googleapis.com/auth/documents.readonly",
     "https://www.googleapis.com/auth/spreadsheets.readonly",

@@ -49,6 +49,18 @@ from saas.sync_service import (
     seed_demo_data,
     sync_google_workspace,
 )
+from saas.vault import (
+    UserVault,
+    VaultError,
+    generate_dek,
+    get_current_vault,
+    get_or_create_drive_dek,
+    seal_dek_cookie,
+    unseal_dek_cookie,
+    use_vault,
+)
+
+VAULT_COOKIE_NAME = "meetings_vault"
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 
@@ -138,6 +150,28 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app = FastAPI(title="Meetings SaaS", version=__version__, lifespan=lifespan)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
 
+    @app.middleware("http")
+    async def zero_knowledge_vault_middleware(request: Request, call_next):
+        """Statelessly unwrap the user's 256-bit DEK from their HttpOnly cookie into RAM for this request only."""
+        database = state_holder.get("db")
+        vault = None
+        if database is not None:
+            raw_sess = request.cookies.get(cfg.session_cookie_name)
+            raw_vault = request.cookies.get(VAULT_COOKIE_NAME)
+            if raw_sess and raw_vault:
+                th = hash_token(raw_sess, cfg.session_secret)
+                unsealed = unseal_dek_cookie(raw_vault, cfg.session_secret, th)
+                if unsealed:
+                    user = database.get_user_by_session_hash(th)
+                    if user:
+                        vault = UserVault(unsealed[0], user["id"], custody=unsealed[1])
+        with use_vault(vault):
+            return await call_next(request)
+
+    def _run_with_vault(vault: UserVault | None, fn, *args, **kwargs):
+        with use_vault(vault):
+            return fn(*args, **kwargs)
+
     def get_db() -> Database:
         database = state_holder.get("db")
         if database is None:
@@ -177,7 +211,27 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             path="/",
         )
 
-    def _issue_session(database: Database, user: dict[str, Any], request: Request, response: Response) -> None:
+    def _set_vault_cookie(response: Response, dek: bytes, custody: str, session_token_hash: str) -> None:
+        sealed = seal_dek_cookie(dek, custody, cfg.session_secret, session_token_hash)
+        response.set_cookie(
+            key=VAULT_COOKIE_NAME,
+            value=sealed,
+            httponly=True,
+            secure=cfg.cookie_secure,
+            samesite="lax",
+            max_age=cfg.session_ttl_days * 86400,
+            path="/",
+        )
+
+    def _issue_session(
+        database: Database,
+        user: dict[str, Any],
+        request: Request,
+        response: Response,
+        *,
+        dek: bytes | None = None,
+        custody: str = "google_drive_appdata",
+    ) -> str:
         raw = generate_token(32)
         th = hash_token(raw, cfg.session_secret)
         database.create_session(
@@ -188,6 +242,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             ip_address=request.client.host if request.client else "",
         )
         _set_session_cookie(response, raw)
+        if dek is not None:
+            _set_vault_cookie(response, dek, custody, th)
+        return th
 
     # ---------- Health ----------
 
@@ -347,10 +404,19 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             name=str(info.get("name") or email.split("@")[0]),
             avatar_url=str(info.get("picture") or ""),
         )
-        store_oauth_tokens(database, box, user["id"], tokens)
+        scopes = store_oauth_tokens(database, box, user["id"], tokens)
+
+        # Fetch or create the user's 256-bit DEK in their private Google Drive appDataFolder (never stored in Neon DB)
+        dek: bytes | None = None
+        custody = "google_drive_appdata"
+        if any("drive.appdata" in s for s in scopes):
+            try:
+                dek, _created = get_or_create_drive_dek(str(tokens["access_token"]))
+            except VaultError:
+                dek = None
 
         resp = RedirectResponse(url=redirect_to or "/", status_code=302)
-        _issue_session(database, user, request, resp)
+        _issue_session(database, user, request, resp, dek=dek, custody=custody)
         return resp
 
     @app.post("/auth/dev-login")
@@ -366,7 +432,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             name=body.name.strip() or email.split("@")[0],
         )
         resp = JSONResponse({"ok": True, "user": user})
-        _issue_session(database, user, request, resp)
+        _issue_session(database, user, request, resp, dek=generate_dek(), custody="ephemeral_session_cookie")
         return resp
 
     @app.post("/auth/logout")
@@ -376,7 +442,42 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
             database.delete_session(hash_token(raw, cfg.session_secret))
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(cfg.session_cookie_name, path="/")
+        resp.delete_cookie(VAULT_COOKIE_NAME, path="/")
         return resp
+
+    @app.get("/api/vault/status")
+    def vault_status(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        v = get_current_vault()
+        stats = database.vault_encryption_stats(user["id"])
+        return {
+            "active": v is not None,
+            "algorithm": "AES-256-GCM",
+            "custody": v.custody if v else "none",
+            "fingerprint": v.fingerprint if v else "",
+            "stats": stats,
+        }
+
+    @app.post("/api/vault/migrate")
+    def vault_migrate(
+        user: dict[str, Any] = Depends(require_user),
+        database: Database = Depends(get_db),
+    ):
+        v = get_current_vault()
+        if not v:
+            raise HTTPException(
+                status_code=400,
+                detail="Zero-Knowledge Vault is not unlocked in this session. Re-authorize Google to grant Drive appDataFolder key custody.",
+            )
+        migrated = database.migrate_user_to_vault(user["id"])
+        return {
+            "ok": True,
+            "fingerprint": v.fingerprint,
+            "migrated": migrated,
+            "stats": database.vault_encryption_stats(user["id"]),
+        }
 
     # ---------- Desktop Electron Tray App One-Click Google OAuth Loopback ----------
 
@@ -727,7 +828,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         tok = database.get_oauth_token(user["id"], "google")
         if not tok:
             raise HTTPException(status_code=400, detail="Google account not connected. Click 'Connect Google' first.")
-        background.add_task(sync_google_workspace, database, box, cfg, ai, user, True)
+        vault = get_current_vault()
+        background.add_task(_run_with_vault, vault, sync_google_workspace, database, box, cfg, ai, user, True)
         return {"ok": True, "message": "Google Calendar & Drive sync started in background."}
 
     @app.post("/api/calendar/{event_id}/prep")
@@ -1285,7 +1387,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     ):
         tok = database.get_oauth_token(user["id"], "google")
         if tok:
-            background.add_task(sync_google_workspace, database, box, cfg, ai, user, True)
+            vault = get_current_vault()
+            background.add_task(_run_with_vault, vault, sync_google_workspace, database, box, cfg, ai, user, True)
             return {"ok": True, "running": True, "step": "Syncing Google Calendar & Drive…"}
         return {"ok": True, "running": False, "step": "Connect Google in Settings to sync automatically."}
 

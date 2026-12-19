@@ -19,6 +19,7 @@ SCOPE_SERVICES: dict[str, str] = {
     "gmail": "https://www.googleapis.com/auth/gmail.readonly",
     "calendar": "https://www.googleapis.com/auth/calendar.readonly",
     "drive": "https://www.googleapis.com/auth/drive.readonly",
+    "vault": "https://www.googleapis.com/auth/drive.appdata",
     "docs": "https://www.googleapis.com/auth/documents.readonly",
     "sheets": "https://www.googleapis.com/auth/spreadsheets.readonly",
     "slides": "https://www.googleapis.com/auth/presentations.readonly",

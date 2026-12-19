@@ -12,6 +12,7 @@ from collections import Counter
 from typing import Any
 
 from saas.db import Database
+from saas.vault import get_current_vault
 
 
 DEFAULT_CATEGORIES = ["Product", "Engineering", "Customer", "Operations", "Strategy", "Other"]
@@ -581,5 +582,12 @@ def build_api_data(
             "google": google_info,
             "ai_providers": ai_providers,
             "ai_ready": any(p.get("configured") for p in ai_providers),
+            "vault": {
+                "active": (v := get_current_vault()) is not None,
+                "algorithm": "AES-256-GCM",
+                "custody": v.custody if v else "none",
+                "fingerprint": v.fingerprint if v else "",
+                "stats": db.vault_encryption_stats(uid) if hasattr(db, "vault_encryption_stats") else {"total_rows": 0, "encrypted_rows": 0, "plaintext_rows": 0},
+            },
         },
     }

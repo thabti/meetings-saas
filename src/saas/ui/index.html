@@ -5073,7 +5073,8 @@ document.addEventListener('click', e => {
 });
 
 function viewSettings() {
-  const saas = D?.saas || {}, u = saas.user || {}, g = saas.google || {}, uSet = u.settings || {};
+  const saas = D?.saas || {}, u = saas.user || {}, g = saas.google || {}, uSet = u.settings || {}, vt = saas.vault || {};
+  const vStats = vt.stats || {total_rows: 0, encrypted_rows: 0, plaintext_rows: 0};
   const providers = saas.ai_providers || [];
   const activeAI = providers.filter(p => p.configured);
   const row = (t, d, c) => `<div class="setrow"><div><div class="stt">${t}</div>${d ? `<div class="sdd">${d}</div>` : ''}</div><div class="sc">${c}</div></div>`;
@@ -5100,13 +5101,28 @@ function viewSettings() {
       <span class="s">${activeAI.length ? esc(activeAI[0].name + ' · ' + (activeAI[0].model || activeAI[0].default_model || '')) : 'Add Claude Opus 5.5 or API key'}</span>
     </div>
     <div class="set-kpi">
+      <span class="k">Zero-Knowledge Vault</span>
+      <span class="v" style="color:${vt.active ? 'var(--green)' : 'var(--amber)'}">${vt.active ? '🔒 Active (AES-256-GCM)' : 'Not unlocked'}</span>
+      <span class="s">${vt.active ? `Key in ${vt.custody === 'google_drive_appdata' ? 'your Google Drive' : 'session cookie'} · #${esc(vt.fingerprint)}` : 'Re-authorize Google to enable'}</span>
+    </div>
+    <div class="set-kpi">
       <span class="k">Meetings Cloud</span>
       <span class="v">${(D.meetings || []).length} meetings</span>
-      <span class="s">${PROJ().length} projects · Neon PostgreSQL</span>
+      <span class="s">${vStats.encrypted_rows}/${vStats.total_rows} rows encrypted in Neon</span>
     </div>
   </div>`;
 
+  const vaultRow = vt.active
+    ? row('Zero-Knowledge Encryption', `AES-256-GCM with AAD bound to your user ID. Your 256-bit key lives only in your Google Drive appDataFolder (fingerprint <code>${esc(vt.fingerprint)}</code>) — never in Neon DB or Secret Manager. Currently <b>${vStats.encrypted_rows}/${vStats.total_rows}</b> rows encrypted.`,
+        vStats.plaintext_rows > 0
+          ? `<button class="btn2" id="saasVaultMigrate" style="background:var(--ink);color:#fff;border-color:var(--ink)">Encrypt ${vStats.plaintext_rows} existing row${vStats.plaintext_rows === 1 ? '' : 's'}</button><div class="muted small" id="saasVaultMsg" style="margin-top:4px"></div>`
+          : '<span style="color:var(--green);font-weight:600">✓ 100% encrypted</span>')
+    : row('Zero-Knowledge Encryption', 'Re-authorize Google to create your private 256-bit vault key inside your own Google Drive appDataFolder.', '<a class="btn2" href="/auth/google/login?next=/">Enable Vault</a>');
+
   const accountPane = `${hero}
+    <section class="set-card"><p class="label">Zero-Knowledge Security</p>
+      ${vaultRow}
+    </section>
     <section class="set-card"><p class="label">Profile</p>
       ${row('Display name', 'Actions assigned to this name count as yours across Home and Actions.',
         `<div style="display:flex;gap:6px;justify-content:flex-end;align-items:center">
@@ -6677,6 +6693,21 @@ document.addEventListener('click', async e => {
       setTimeout(() => load(), 2500);
     } catch (ex) { if (msg) msg.textContent = ex.message; }
     finally { gsync.disabled = false; gsync.textContent = 'Sync now'; }
+    return;
+  }
+  const vMig = e.target.closest('#saasVaultMigrate');
+  if (vMig) {
+    const msg = document.getElementById('saasVaultMsg');
+    vMig.disabled = true;
+    if (msg) msg.textContent = 'Encrypting rows with AES-256-GCM…';
+    try {
+      const r = await fetch('/api/vault/migrate', {method: 'POST'});
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || 'Migration failed');
+      if (msg) msg.textContent = '✓ All rows encrypted!';
+      await load();
+    } catch (ex) { if (msg) msg.textContent = ex.message; }
+    finally { vMig.disabled = false; }
     return;
   }
   const profSave = e.target.closest('#saasProfSave');

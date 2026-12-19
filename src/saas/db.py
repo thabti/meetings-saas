@@ -11,6 +11,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from saas.vault import get_current_vault, is_encrypted_str, is_encrypted_json
+
 
 SCHEMA_SQL = """
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -282,6 +284,76 @@ def _serialize_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+def _vault_for(user_id: str):
+    v = get_current_vault()
+    return v if (v is not None and v.user_id == str(user_id)) else None
+
+
+def _enc_s(user_id: str, table: str, field: str, val: str) -> str:
+    v = _vault_for(user_id)
+    return v.encrypt_str(table, field, val) if (v and val) else val
+
+
+def _enc_j(user_id: str, table: str, field: str, val: Any) -> Any:
+    v = _vault_for(user_id)
+    return v.encrypt_json(table, field, val) if v else val
+
+
+def _dec_row(row: dict[str, Any] | None, user_id: str, table: str, str_fields: tuple[str, ...] = (), json_fields: tuple[tuple[str, Any], ...] = ()) -> dict[str, Any] | None:
+    s = _serialize_row(row)
+    if not s:
+        return s
+    v = _vault_for(user_id)
+    if not v:
+        return s
+    for f in str_fields:
+        if f in s and isinstance(s[f], str) and s[f]:
+            s[f] = v.decrypt_str(table, f, s[f])
+    for f, default in json_fields:
+        if f in s:
+            s[f] = v.decrypt_json(table, f, s[f], default)
+    return s
+
+
+def _dec_meeting(row: dict[str, Any] | None, user_id: str) -> dict[str, Any] | None:
+    return _dec_row(
+        row, user_id, "meetings",
+        str_fields=("title", "summary_md", "transcript_text", "raw_md", "drive_url"),
+        json_fields=(("attendees", []), ("decisions", []), ("meta", {})),
+    )
+
+
+def _dec_action(row: dict[str, Any] | None, user_id: str) -> dict[str, Any] | None:
+    s = _dec_row(row, user_id, "actions", str_fields=("text", "owner"))
+    v = _vault_for(user_id)
+    if s and v:
+        if s.get("meeting_title"):
+            s["meeting_title"] = v.decrypt_str("meetings", "title", s["meeting_title"])
+        if s.get("project_name"):
+            s["project_name"] = v.decrypt_str("projects", "name", s["project_name"])
+    return s
+
+
+def _dec_project(row: dict[str, Any] | None, user_id: str) -> dict[str, Any] | None:
+    return _dec_row(row, user_id, "projects", str_fields=("name", "description"), json_fields=(("summary", {}),))
+
+
+def _dec_event(row: dict[str, Any] | None, user_id: str) -> dict[str, Any] | None:
+    return _dec_row(
+        row, user_id, "calendar_events",
+        str_fields=("title", "description", "hangout_link", "html_link"),
+        json_fields=(("attendees", []), ("prep_brief", {}), ("raw", {})),
+    )
+
+
+def _dec_annotation(row: dict[str, Any] | None, user_id: str) -> dict[str, Any] | None:
+    return _dec_row(row, user_id, "annotations", str_fields=("quote", "note"))
+
+
+def _dec_chat(row: dict[str, Any] | None, user_id: str) -> dict[str, Any] | None:
+    return _dec_row(row, user_id, "chats", str_fields=("question", "answer"), json_fields=(("sources", []),))
+
+
 class Database:
     """Thread-safe Neon PostgreSQL connection pool and multi-tenant repository."""
 
@@ -518,6 +590,10 @@ class Database:
         raw_md: str = "",
         meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        clean_title = title.strip() or "Untitled meeting"
+        att_val = attendees or []
+        dec_val = decisions or []
+        meta_val = meta or {}
         with self.connection() as conn:
             row = conn.execute(
                 """
@@ -532,15 +608,15 @@ class Database:
                     meeting_date = EXCLUDED.meeting_date,
                     start_time = COALESCE(EXCLUDED.start_time, meetings.start_time),
                     end_time = COALESCE(EXCLUDED.end_time, meetings.end_time),
-                    attendees = CASE WHEN jsonb_array_length(EXCLUDED.attendees) > 0 THEN EXCLUDED.attendees ELSE meetings.attendees END,
+                    attendees = CASE WHEN %s THEN EXCLUDED.attendees ELSE meetings.attendees END,
                     calendar_event_id = CASE WHEN EXCLUDED.calendar_event_id <> '' THEN EXCLUDED.calendar_event_id ELSE meetings.calendar_event_id END,
                     drive_file_id = CASE WHEN EXCLUDED.drive_file_id <> '' THEN EXCLUDED.drive_file_id ELSE meetings.drive_file_id END,
                     drive_url = CASE WHEN EXCLUDED.drive_url <> '' THEN EXCLUDED.drive_url ELSE meetings.drive_url END,
                     summary_md = CASE WHEN EXCLUDED.summary_md <> '' THEN EXCLUDED.summary_md ELSE meetings.summary_md END,
-                    decisions = CASE WHEN jsonb_array_length(EXCLUDED.decisions) > 0 THEN EXCLUDED.decisions ELSE meetings.decisions END,
+                    decisions = CASE WHEN %s THEN EXCLUDED.decisions ELSE meetings.decisions END,
                     transcript_text = CASE WHEN EXCLUDED.transcript_text <> '' THEN EXCLUDED.transcript_text ELSE meetings.transcript_text END,
                     raw_md = CASE WHEN EXCLUDED.raw_md <> '' THEN EXCLUDED.raw_md ELSE meetings.raw_md END,
-                    meta = meetings.meta || EXCLUDED.meta,
+                    meta = CASE WHEN %s THEN EXCLUDED.meta ELSE meetings.meta END,
                     updated_at = now()
                 RETURNING *
                 """,
@@ -548,22 +624,25 @@ class Database:
                     user_id,
                     external_id,
                     source,
-                    title.strip() or "Untitled meeting",
+                    _enc_s(user_id, "meetings", "title", clean_title),
                     meeting_date,
                     start_time,
                     end_time,
-                    Jsonb(attendees or []),
+                    Jsonb(_enc_j(user_id, "meetings", "attendees", att_val) if att_val else []),
                     calendar_event_id,
                     drive_file_id,
-                    drive_url,
-                    summary_md,
-                    Jsonb(decisions or []),
-                    transcript_text,
-                    raw_md,
-                    Jsonb(meta or {}),
+                    _enc_s(user_id, "meetings", "drive_url", drive_url),
+                    _enc_s(user_id, "meetings", "summary_md", summary_md),
+                    Jsonb(_enc_j(user_id, "meetings", "decisions", dec_val) if dec_val else []),
+                    _enc_s(user_id, "meetings", "transcript_text", transcript_text),
+                    _enc_s(user_id, "meetings", "raw_md", raw_md),
+                    Jsonb(_enc_j(user_id, "meetings", "meta", meta_val) if meta_val else {}),
+                    bool(att_val),
+                    bool(dec_val),
+                    bool(meta_val),
                 ),
             ).fetchone()
-            return _serialize_row(row)  # type: ignore[return-value]
+            return _dec_meeting(row, user_id)  # type: ignore[return-value]
 
     def list_meetings(self, user_id: str, limit: int = 200) -> list[dict[str, Any]]:
         with self.connection() as conn:
@@ -580,7 +659,7 @@ class Database:
                 """,
                 (user_id, limit),
             ).fetchall()
-            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+            return [_dec_meeting(r, user_id) for r in rows if r]  # type: ignore[misc]
 
     def get_meeting(self, user_id: str, meeting_id: str) -> dict[str, Any] | None:
         with self.connection() as conn:
@@ -588,7 +667,7 @@ class Database:
                 "SELECT * FROM meetings WHERE user_id = %s AND id = %s",
                 (user_id, meeting_id),
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_meeting(row, user_id)
 
     def update_meeting_summary(
         self,
@@ -605,14 +684,67 @@ class Database:
                 WHERE user_id = %s AND id = %s
                 RETURNING *
                 """,
-                (summary_md, Jsonb(decisions), user_id, meeting_id),
+                (
+                    _enc_s(user_id, "meetings", "summary_md", summary_md),
+                    Jsonb(_enc_j(user_id, "meetings", "decisions", decisions)),
+                    user_id,
+                    meeting_id,
+                ),
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_meeting(row, user_id)
 
     def search_meetings(self, user_id: str, query: str, limit: int = 20) -> list[dict[str, Any]]:
         q = query.strip()
         if not q:
             return []
+        if _vault_for(user_id) is not None:
+            # Zero-knowledge in-RAM search over decrypted meetings (zero plaintext in Postgres indexes)
+            terms = [t for t in q.lower().split() if t]
+            with self.connection() as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, title, meeting_date, source, summary_md, attendees, transcript_text
+                    FROM meetings
+                    WHERE user_id = %s
+                    ORDER BY meeting_date DESC, created_at DESC
+                    LIMIT 500
+                    """,
+                    (user_id,),
+                ).fetchall()
+            scored: list[tuple[float, dict[str, Any]]] = []
+            for r in rows:
+                m = _dec_meeting(r, user_id)
+                if not m:
+                    continue
+                t_low = (m.get("title") or "").lower()
+                s_low = (m.get("summary_md") or "").lower()
+                tx_low = (m.get("transcript_text") or "").lower()
+                score = 0.0
+                for term in terms:
+                    if term in t_low:
+                        score += 5.0
+                    if term in s_low:
+                        score += 2.5
+                    if term in tx_low:
+                        score += 1.0
+                if score > 0:
+                    hay = (m.get("summary_md") or "") + " " + (m.get("transcript_text") or "")
+                    idx = hay.lower().find(terms[0])
+                    start = max(0, idx - 60) if idx >= 0 else 0
+                    snippet = hay[start:start + 220].strip()
+                    scored.append((score, {
+                        "id": m["id"],
+                        "title": m["title"],
+                        "meeting_date": m["meeting_date"],
+                        "source": m["source"],
+                        "summary_md": m["summary_md"],
+                        "attendees": m["attendees"],
+                        "rank": score,
+                        "snippet": snippet,
+                    }))
+            scored.sort(key=lambda x: (-x[0], x[1]["meeting_date"]))
+            return [item for _, item in scored[:limit]]
+
         with self.connection() as conn:
             rows = conn.execute(
                 """
@@ -631,7 +763,7 @@ class Database:
                 """,
                 (q, q, user_id, q, f"%{q}%", f"%{q}%", limit),
             ).fetchall()
-            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+            return [_dec_meeting(r, user_id) for r in rows if r]  # type: ignore[misc]
 
     # ---------- Digests ----------
 
@@ -651,9 +783,9 @@ class Database:
                 VALUES (%s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
-                (user_id, meeting_id, kind, Jsonb(data), provider_used, model_used),
+                (user_id, meeting_id, kind, Jsonb(_enc_j(user_id, "meeting_digests", "data", data)), provider_used, model_used),
             ).fetchone()
-            return _serialize_row(row)  # type: ignore[return-value]
+            return _dec_row(row, user_id, "meeting_digests", json_fields=(("data", {}),))  # type: ignore[return-value]
 
     def latest_digests(self, user_id: str, meeting_id: str) -> dict[str, Any]:
         with self.connection() as conn:
@@ -666,9 +798,10 @@ class Database:
                 """,
                 (user_id, meeting_id),
             ).fetchall()
+            v = _vault_for(user_id)
             return {
                 r["kind"]: {
-                    "data": r["data"],
+                    "data": v.decrypt_json("meeting_digests", "data", r["data"], {}) if v else r["data"],
                     "provider_used": r["provider_used"],
                     "model_used": r["model_used"],
                     "created_at": r["created_at"].isoformat() if r.get("created_at") else "",
@@ -704,9 +837,19 @@ class Database:
                     updated_at = now()
                 RETURNING *
                 """,
-                (user_id, meeting_id, project_id, action_key, text.strip(), owner.strip(), due_date.strip(), priority, source),
+                (
+                    user_id,
+                    meeting_id,
+                    project_id,
+                    action_key,
+                    _enc_s(user_id, "actions", "text", text.strip()),
+                    _enc_s(user_id, "actions", "owner", owner.strip()),
+                    due_date.strip(),
+                    priority,
+                    source,
+                ),
             ).fetchone()
-            return _serialize_row(row)  # type: ignore[return-value]
+            return _dec_action(row, user_id)  # type: ignore[return-value]
 
     def list_actions(self, user_id: str, include_done: bool = True) -> list[dict[str, Any]]:
         with self.connection() as conn:
@@ -721,7 +864,7 @@ class Database:
                 sql += " AND a.done = FALSE"
             sql += " ORDER BY a.done ASC, a.pinned DESC, a.created_at DESC"
             rows = conn.execute(sql, (user_id,)).fetchall()
-            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+            return [_dec_action(r, user_id) for r in rows if r]  # type: ignore[misc]
 
     def update_action(
         self,
@@ -743,13 +886,13 @@ class Database:
             params.append(bool(done))
         if owner is not None:
             sets.append("owner = %s")
-            params.append(owner.strip()[:200])
+            params.append(_enc_s(user_id, "actions", "owner", owner.strip()[:200]))
         if pinned is not None:
             sets.append("pinned = %s")
             params.append(bool(pinned))
         if text is not None:
             sets.append("text = %s")
-            params.append(text.strip()[:500])
+            params.append(_enc_s(user_id, "actions", "text", text.strip()[:500]))
         if due_date is not None:
             sets.append("due_date = %s")
             params.append(due_date.strip()[:40])
@@ -762,7 +905,7 @@ class Database:
                 f"UPDATE actions SET {', '.join(sets)} WHERE user_id = %s AND id = %s RETURNING *",
                 params,
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_action(row, user_id)
 
     # ---------- Projects ----------
 
@@ -776,6 +919,7 @@ class Database:
         status: str = "active",
         summary: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        summ = summary or {}
         with self.connection() as conn:
             row = conn.execute(
                 """
@@ -786,13 +930,22 @@ class Database:
                     description = CASE WHEN EXCLUDED.description <> '' THEN EXCLUDED.description ELSE projects.description END,
                     color = EXCLUDED.color,
                     status = EXCLUDED.status,
-                    summary = CASE WHEN EXCLUDED.summary <> '{}'::jsonb THEN EXCLUDED.summary ELSE projects.summary END,
+                    summary = CASE WHEN %s THEN EXCLUDED.summary ELSE projects.summary END,
                     updated_at = now()
                 RETURNING *
                 """,
-                (user_id, slug, name.strip(), description.strip(), color, status, Jsonb(summary or {})),
+                (
+                    user_id,
+                    slug,
+                    _enc_s(user_id, "projects", "name", name.strip()),
+                    _enc_s(user_id, "projects", "description", description.strip()),
+                    color,
+                    status,
+                    Jsonb(_enc_j(user_id, "projects", "summary", summ) if summ else {}),
+                    bool(summ),
+                ),
             ).fetchone()
-            return _serialize_row(row)  # type: ignore[return-value]
+            return _dec_project(row, user_id)  # type: ignore[return-value]
 
     def list_projects(self, user_id: str) -> list[dict[str, Any]]:
         with self.connection() as conn:
@@ -807,7 +960,7 @@ class Database:
                 """,
                 (user_id,),
             ).fetchall()
-            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+            return [_dec_project(r, user_id) for r in rows if r]  # type: ignore[misc]
 
     def link_meeting_project(self, user_id: str, meeting_id: str, project_id: str) -> None:
         with self.connection() as conn:
@@ -858,17 +1011,17 @@ class Database:
                 (
                     user_id,
                     google_event_id,
-                    title.strip() or "Untitled event",
+                    _enc_s(user_id, "calendar_events", "title", title.strip() or "Untitled event"),
                     start_time,
                     end_time,
-                    Jsonb(attendees or []),
-                    hangout_link,
-                    html_link,
-                    description[:4000],
-                    Jsonb(raw or {}),
+                    Jsonb(_enc_j(user_id, "calendar_events", "attendees", attendees or [])),
+                    _enc_s(user_id, "calendar_events", "hangout_link", hangout_link),
+                    _enc_s(user_id, "calendar_events", "html_link", html_link),
+                    _enc_s(user_id, "calendar_events", "description", description[:4000]),
+                    Jsonb(_enc_j(user_id, "calendar_events", "raw", raw or {})),
                 ),
             ).fetchone()
-            return _serialize_row(row)  # type: ignore[return-value]
+            return _dec_event(row, user_id)  # type: ignore[return-value]
 
     def list_upcoming_events(self, user_id: str, days: int = 14) -> list[dict[str, Any]]:
         now = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2)
@@ -883,7 +1036,7 @@ class Database:
                 """,
                 (user_id, now, until),
             ).fetchall()
-            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+            return [_dec_event(r, user_id) for r in rows if r]  # type: ignore[misc]
 
     def get_calendar_event(self, user_id: str, event_id: str) -> dict[str, Any] | None:
         with self.connection() as conn:
@@ -891,7 +1044,7 @@ class Database:
                 "SELECT * FROM calendar_events WHERE user_id = %s AND id = %s",
                 (user_id, event_id),
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_event(row, user_id)
 
     def save_event_prep(self, user_id: str, event_id: str, prep_brief: dict[str, Any]) -> dict[str, Any] | None:
         with self.connection() as conn:
@@ -902,9 +1055,9 @@ class Database:
                 WHERE user_id = %s AND id = %s
                 RETURNING *
                 """,
-                (Jsonb(prep_brief), user_id, event_id),
+                (Jsonb(_enc_j(user_id, "calendar_events", "prep_brief", prep_brief)), user_id, event_id),
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_event(row, user_id)
 
     # ---------- Sync Jobs & AI Usage ----------
 
@@ -990,7 +1143,7 @@ class Database:
                 """,
                 (user_id, since, until),
             ).fetchall()
-            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+            return [_dec_event(r, user_id) for r in rows if r]  # type: ignore[misc]
 
     def list_all_latest_digests(self, user_id: str) -> dict[str, dict[str, dict[str, Any]]]:
         with self.connection() as conn:
@@ -1005,7 +1158,7 @@ class Database:
             ).fetchall()
         out: dict[str, dict[str, dict[str, Any]]] = {}
         for r in rows:
-            s = _serialize_row(r)
+            s = _dec_row(r, user_id, "meeting_digests", json_fields=(("data", {}),))
             if s:
                 out.setdefault(s["meeting_id"], {})[s["kind"]] = s
         return out
@@ -1029,13 +1182,13 @@ class Database:
             sets.append("done_at = now()" if done else "done_at = NULL")
         if owner is not None:
             sets.append("owner = %s")
-            params.append(owner.strip()[:120])
+            params.append(_enc_s(user_id, "actions", "owner", owner.strip()[:120]))
         if pinned is not None:
             sets.append("pinned = %s")
             params.append(pinned)
         if text is not None:
             sets.append("text = %s")
-            params.append(text.strip()[:500])
+            params.append(_enc_s(user_id, "actions", "text", text.strip()[:500]))
         if due_date is not None:
             sets.append("due_date = %s")
             params.append(due_date.strip()[:40])
@@ -1045,7 +1198,7 @@ class Database:
                 f"UPDATE actions SET {', '.join(sets)} WHERE user_id = %s AND action_key = %s RETURNING *",
                 params,
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_action(row, user_id)
 
     def delete_action_by_key(self, user_id: str, action_key: str) -> None:
         with self.connection() as conn:
@@ -1117,10 +1270,10 @@ class Database:
         params: list[Any] = []
         if name is not None:
             sets.append("name = %s")
-            params.append(name.strip()[:120])
+            params.append(_enc_s(user_id, "projects", "name", name.strip()[:120]))
         if description is not None:
             sets.append("description = %s")
-            params.append(description.strip()[:2000])
+            params.append(_enc_s(user_id, "projects", "description", description.strip()[:2000]))
         if color is not None:
             sets.append("color = %s")
             params.append(color.strip()[:30])
@@ -1128,15 +1281,24 @@ class Database:
             sets.append("status = %s")
             params.append(status.strip()[:40])
         if summary_patch is not None:
-            sets.append("summary = summary || %s::jsonb")
-            params.append(json.dumps(summary_patch))
+            v = _vault_for(user_id)
+            if v:
+                with self.connection() as conn:
+                    cur = conn.execute("SELECT summary FROM projects WHERE user_id = %s AND id = %s", (user_id, project_id)).fetchone()
+                merged = dict(v.decrypt_json("projects", "summary", cur["summary"], {}) if cur else {})
+                merged.update(summary_patch)
+                sets.append("summary = %s")
+                params.append(Jsonb(v.encrypt_json("projects", "summary", merged)))
+            else:
+                sets.append("summary = summary || %s::jsonb")
+                params.append(json.dumps(summary_patch))
         params.extend([user_id, project_id])
         with self.connection() as conn:
             row = conn.execute(
                 f"UPDATE projects SET {', '.join(sets)} WHERE user_id = %s AND id = %s RETURNING *",
                 params,
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_project(row, user_id)
 
     # ---------- Annotations ----------
 
@@ -1146,7 +1308,7 @@ class Database:
                 "SELECT * FROM annotations WHERE user_id = %s AND hidden = FALSE ORDER BY created_at DESC LIMIT 1000",
                 (user_id,),
             ).fetchall()
-            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+            return [_dec_annotation(r, user_id) for r in rows if r]  # type: ignore[misc]
 
     def add_annotation(
         self, user_id: str, meeting_id: str, quote: str, note: str, tag: str = "", where_loc: str = ""
@@ -1158,9 +1320,16 @@ class Database:
                 VALUES (%s, %s, %s, %s, %s, %s)
                 RETURNING *
                 """,
-                (user_id, meeting_id[:200], quote[:2000], note[:2000], tag[:60], where_loc[:120]),
+                (
+                    user_id,
+                    meeting_id[:200],
+                    _enc_s(user_id, "annotations", "quote", quote[:2000]),
+                    _enc_s(user_id, "annotations", "note", note[:2000]),
+                    tag[:60],
+                    where_loc[:120],
+                ),
             ).fetchone()
-            return _serialize_row(row)  # type: ignore[return-value]
+            return _dec_annotation(row, user_id)  # type: ignore[return-value]
 
     def edit_annotation(self, user_id: str, ann_id: str, note: str, tag: str = "") -> dict[str, Any] | None:
         with self.connection() as conn:
@@ -1169,9 +1338,9 @@ class Database:
                 UPDATE annotations SET note = %s, tag = %s, updated_at = now()
                 WHERE user_id = %s AND id = %s RETURNING *
                 """,
-                (note[:2000], tag[:60], user_id, ann_id),
+                (_enc_s(user_id, "annotations", "note", note[:2000]), tag[:60], user_id, ann_id),
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_annotation(row, user_id)
 
     def hide_annotation(self, user_id: str, ann_id: str) -> dict[str, Any] | None:
         with self.connection() as conn:
@@ -1179,7 +1348,7 @@ class Database:
                 "UPDATE annotations SET hidden = TRUE, updated_at = now() WHERE user_id = %s AND id = %s RETURNING *",
                 (user_id, ann_id),
             ).fetchone()
-            return _serialize_row(row)
+            return _dec_annotation(row, user_id)
 
     # ---------- Chat History ----------
 
@@ -1208,7 +1377,7 @@ class Database:
                 f"SELECT * FROM chats WHERE {' AND '.join(where)} ORDER BY created_at ASC LIMIT %s",
                 params,
             ).fetchall()
-            return [_serialize_row(r) for r in rows if r]  # type: ignore[misc]
+            return [_dec_chat(r, user_id) for r in rows if r]  # type: ignore[misc]
 
     def add_chat(
         self,
@@ -1234,14 +1403,95 @@ class Database:
                     meeting_id[:200],
                     project[:200],
                     page[:80],
-                    question[:2000],
-                    answer[:20000],
-                    Jsonb(sources or []),
+                    _enc_s(user_id, "chats", "question", question[:2000]),
+                    _enc_s(user_id, "chats", "answer", answer[:20000]),
+                    Jsonb(_enc_j(user_id, "chats", "sources", sources or [])),
                     provider[:60],
                     model[:120],
                 ),
             ).fetchone()
-            return _serialize_row(row)  # type: ignore[return-value]
+            return _dec_chat(row, user_id)  # type: ignore[return-value]
+
+    # ---------- Zero-Knowledge Vault Migration & Audit ----------
+
+    def vault_encryption_stats(self, user_id: str) -> dict[str, Any]:
+        """Count encrypted vs plaintext rows across user tables (for Settings Vault audit)."""
+        with self.connection() as conn:
+            m_rows = conn.execute("SELECT title FROM meetings WHERE user_id = %s", (user_id,)).fetchall()
+            a_rows = conn.execute("SELECT text FROM actions WHERE user_id = %s", (user_id,)).fetchall()
+            e_rows = conn.execute("SELECT title FROM calendar_events WHERE user_id = %s", (user_id,)).fetchall()
+            p_rows = conn.execute("SELECT name FROM projects WHERE user_id = %s", (user_id,)).fetchall()
+        total = len(m_rows) + len(a_rows) + len(e_rows) + len(p_rows)
+        encrypted = (
+            sum(1 for r in m_rows if is_encrypted_str(r["title"]))
+            + sum(1 for r in a_rows if is_encrypted_str(r["text"]))
+            + sum(1 for r in e_rows if is_encrypted_str(r["title"]))
+            + sum(1 for r in p_rows if is_encrypted_str(r["name"]))
+        )
+        return {"total_rows": total, "encrypted_rows": encrypted, "plaintext_rows": total - encrypted}
+
+    def migrate_user_to_vault(self, user_id: str) -> dict[str, int]:
+        """Encrypt all pre-existing plaintext rows for user_id using the active UserVault."""
+        v = _vault_for(user_id)
+        if not v:
+            raise RuntimeError("Active UserVault is required to migrate data")
+        migrated = {"meetings": 0, "digests": 0, "actions": 0, "projects": 0, "events": 0, "annotations": 0, "chats": 0}
+        with self.connection() as conn:
+            for r in conn.execute("SELECT * FROM meetings WHERE user_id = %s", (user_id,)).fetchall():
+                if not is_encrypted_str(r["title"]) or (r["summary_md"] and not is_encrypted_str(r["summary_md"])) or (r["transcript_text"] and not is_encrypted_str(r["transcript_text"])):
+                    conn.execute(
+                        """UPDATE meetings SET title=%s, summary_md=%s, transcript_text=%s, raw_md=%s, drive_url=%s,
+                           attendees=%s, decisions=%s, meta=%s, updated_at=now() WHERE id=%s""",
+                        (
+                            v.encrypt_str("meetings", "title", r["title"]),
+                            v.encrypt_str("meetings", "summary_md", r["summary_md"]),
+                            v.encrypt_str("meetings", "transcript_text", r["transcript_text"]),
+                            v.encrypt_str("meetings", "raw_md", r["raw_md"]),
+                            v.encrypt_str("meetings", "drive_url", r["drive_url"]),
+                            Jsonb(v.encrypt_json("meetings", "attendees", r["attendees"])),
+                            Jsonb(v.encrypt_json("meetings", "decisions", r["decisions"])),
+                            Jsonb(v.encrypt_json("meetings", "meta", r["meta"])),
+                            r["id"],
+                        ),
+                    )
+                    migrated["meetings"] += 1
+            for r in conn.execute("SELECT id, data FROM meeting_digests WHERE user_id = %s", (user_id,)).fetchall():
+                if not is_encrypted_json(r["data"]):
+                    conn.execute("UPDATE meeting_digests SET data=%s WHERE id=%s", (Jsonb(v.encrypt_json("meeting_digests", "data", r["data"])), r["id"]))
+                    migrated["digests"] += 1
+            for r in conn.execute("SELECT id, text, owner FROM actions WHERE user_id = %s", (user_id,)).fetchall():
+                if not is_encrypted_str(r["text"]) or (r["owner"] and not is_encrypted_str(r["owner"])):
+                    conn.execute("UPDATE actions SET text=%s, owner=%s WHERE id=%s", (v.encrypt_str("actions", "text", r["text"]), v.encrypt_str("actions", "owner", r["owner"]), r["id"]))
+                    migrated["actions"] += 1
+            for r in conn.execute("SELECT id, name, description, summary FROM projects WHERE user_id = %s", (user_id,)).fetchall():
+                if not is_encrypted_str(r["name"]) or not is_encrypted_json(r["summary"]):
+                    conn.execute("UPDATE projects SET name=%s, description=%s, summary=%s WHERE id=%s", (v.encrypt_str("projects", "name", r["name"]), v.encrypt_str("projects", "description", r["description"]), Jsonb(v.encrypt_json("projects", "summary", r["summary"])), r["id"]))
+                    migrated["projects"] += 1
+            for r in conn.execute("SELECT id, title, description, hangout_link, html_link, attendees, prep_brief, raw FROM calendar_events WHERE user_id = %s", (user_id,)).fetchall():
+                if not is_encrypted_str(r["title"]):
+                    conn.execute(
+                        "UPDATE calendar_events SET title=%s, description=%s, hangout_link=%s, html_link=%s, attendees=%s, prep_brief=%s, raw=%s WHERE id=%s",
+                        (
+                            v.encrypt_str("calendar_events", "title", r["title"]),
+                            v.encrypt_str("calendar_events", "description", r["description"]),
+                            v.encrypt_str("calendar_events", "hangout_link", r["hangout_link"]),
+                            v.encrypt_str("calendar_events", "html_link", r["html_link"]),
+                            Jsonb(v.encrypt_json("calendar_events", "attendees", r["attendees"])),
+                            Jsonb(v.encrypt_json("calendar_events", "prep_brief", r["prep_brief"])),
+                            Jsonb(v.encrypt_json("calendar_events", "raw", r["raw"])),
+                            r["id"],
+                        ),
+                    )
+                    migrated["events"] += 1
+            for r in conn.execute("SELECT id, quote, note FROM annotations WHERE user_id = %s", (user_id,)).fetchall():
+                if (r["quote"] and not is_encrypted_str(r["quote"])) or (r["note"] and not is_encrypted_str(r["note"])):
+                    conn.execute("UPDATE annotations SET quote=%s, note=%s WHERE id=%s", (v.encrypt_str("annotations", "quote", r["quote"]), v.encrypt_str("annotations", "note", r["note"]), r["id"]))
+                    migrated["annotations"] += 1
+            for r in conn.execute("SELECT id, question, answer, sources FROM chats WHERE user_id = %s", (user_id,)).fetchall():
+                if not is_encrypted_str(r["question"]) or not is_encrypted_str(r["answer"]):
+                    conn.execute("UPDATE chats SET question=%s, answer=%s, sources=%s WHERE id=%s", (v.encrypt_str("chats", "question", r["question"]), v.encrypt_str("chats", "answer", r["answer"]), Jsonb(v.encrypt_json("chats", "sources", r["sources"])), r["id"]))
+                    migrated["chats"] += 1
+        return migrated
 
     # ---------- Inventory & Reset ----------
 
