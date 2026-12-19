@@ -169,6 +169,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     # ---------- Health ----------
 
     @app.get("/healthz")
+    @app.get("/api/health")
     def healthz(database: Database = Depends(get_db)):
         ok = database.ping()
         return {"ok": ok, "version": __version__, "google_oauth_configured": cfg.google_configured}

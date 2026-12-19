@@ -51,8 +51,8 @@ jobs:
             --substitutions=_REGION="${GCP_REGION}",_SERVICE="${SERVICE_NAME}" \
             .
 
-      - name: Verify live Cloud Run healthz
+      - name: Verify live Cloud Run health
         run: |
           URL="$(gcloud run services describe "${SERVICE_NAME}" --project="${GCP_PROJECT}" --region="${GCP_REGION}" --format='value(status.url)')"
           echo "Deployed URL: ${URL}"
-          curl -fsS "${URL}/healthz"
+          curl -fsS "${URL}/api/health"
