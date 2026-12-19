@@ -454,7 +454,8 @@ def build_api_data(
             "jira": None,
             "research": None,
             "tldr": tldr,
-            "adhoc": (mdate, _norm(m.get("title", ""))) not in cal_by_key and m.get("source") != "demo",
+            # not on the calendar: no linked event and no event that day with the same title
+            "adhoc": not m.get("calendar_event_id") and (mdate, _norm(m.get("title", ""))) not in cal_by_key and m.get("source") != "demo",
             "links": links_by_meeting.get(mid, []),
             "series_title": "",
         })

@@ -2,6 +2,14 @@
 
 ## Unreleased (2026-12-19)
 
+- **Ad hoc meetings (not on the calendar) appear properly:** recordings and exports (Mac tray recorder, Anarlog,
+  Granola, folders, the CLI) now carry their real start and end time and your local date. A recording made at 01:00
+  used to land on the previous (UTC) day. Each one is linked to the calendar event at that time (within 45 min; title
+  match for date-only exports), taking its attendees, end time and title, or kept as its own **Ad hoc** meeting when
+  there is none. Meetings with a generic title ("Meeting started", "Recorded Meeting", "Recording…") get a short
+  title from the AI summary. A title the AI or you gave is never replaced by a generic one on re-sync. The tray log
+  says whether a recording was linked or kept as ad hoc.
+
 - **Model fallback order per provider:** each AI provider now has an ordered list of up to 5 models (Main, then
   Fallback 1, 2…), reordered with ↑ / ↓, removed with ✕ and added from the models your key can use. If a model fails
   or hits a limit, the next one is tried before moving to the next provider. A refused key skips that provider's other

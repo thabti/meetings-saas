@@ -47,6 +47,9 @@ def generate_meeting_analysis(
     summary_md = str(data.get("summary_md") or "").strip()
     decisions = [str(d).strip() for d in (data.get("decisions") or []) if str(d).strip()][:20]
     db.update_meeting_summary(user["id"], meeting["id"], summary_md, decisions)
+    ai_title = re.sub(r"\s+", " ", str(data.get("title") or "")).strip().strip('"')[:120]
+    if ai_title and is_generic_title(meeting.get("title") or "") and not is_generic_title(ai_title):
+        db.update_meeting_title(user["id"], meeting["id"], ai_title)   # "Meeting started …" / "Recorded Meeting" -> what it was about
     db.add_digest(user["id"], meeting["id"], "summary", data, provider_used=provider, model_used=model)
 
     project_id = None
@@ -133,7 +136,63 @@ RESYNC_DAYS = 14          # later runs: docs changed in the last two weeks
 _TITLE_TIME = re.compile(r"(\d{4})/(\d{2})/(\d{2}) (\d{2}):(\d{2})(?: (GMT([+-]\d{1,2}):?(\d{2})?|[A-Z]{2,5}))?")
 _TZ_ABBR = {"UTC": 0, "GMT": 0, "EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "PST": -8, "PDT": -7, "CET": 1,
             "CEST": 2, "BST": 1, "IST": 5.5, "GST": 4, "AST": 3}
-_GENERIC = re.compile(r"^(meeting started|untitled|meeting notes?|transcript)\b", re.I)
+# titles that say nothing about the meeting (recorder defaults, Meet's "Meeting started …"): replaced by the calendar
+# event's title, or by the AI's title once the meeting is summarised
+_GENERIC = re.compile(r"^\s*(meeting started\b.*|untitled\b.*|meeting notes?|notes|transcript|recorded meeting|imported meeting|"
+                      r"recording\b.*|new recording|voice memo\b.*|anarlog meeting|granola meeting|meeting|call|instant meeting|"
+                      r"rec-\d+|audio\b.*|zoom meeting|teams meeting|google meet|meet)\s*$", re.I)
+
+
+def is_generic_title(title: str) -> bool:
+    return not (title or "").strip() or bool(_GENERIC.match(title or ""))
+
+
+def match_event_by_title(events: list[dict[str, Any]], day: str, title: str, tz: dt.tzinfo) -> dict[str, Any] | None:
+    """No start time (an export with only a date): the event that day whose title matches most of the words."""
+    words = set(re.findall(r"\w{3,}", (title or "").lower()))
+    if not words or is_generic_title(title):
+        return None
+    best, best_score = None, 0.0
+    for ev in events:
+        st = ev.get("start_time")
+        if isinstance(st, str):
+            try:
+                st = dt.datetime.fromisoformat(st.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if not isinstance(st, dt.datetime) or st.astimezone(tz).date().isoformat() != day:
+            continue
+        ew = set(re.findall(r"\w{3,}", str(ev.get("title") or "").lower()))
+        score = len(words & ew) / max(1, min(len(words), len(ew)))
+        if score > best_score:
+            best, best_score = ev, score
+    return best if best_score >= 0.6 else None
+
+
+def place_meeting(db: Database, user: dict[str, Any], title: str, start: dt.datetime | None,
+                  end: dt.datetime | None, day: str = "", events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Where a recorded meeting belongs: its calendar event (attendees, title, end time) or, with none, an ad hoc
+    meeting kept on its own. Works with a start time (nearest event within 45 min) or only a date (title match)."""
+    from saas.data_adapter import user_tz
+    tz = user_tz(user.get("settings") or {})
+    if start and not start.tzinfo:
+        start = start.replace(tzinfo=tz)
+    day = start.astimezone(tz).date().isoformat() if start else (day or dt.date.today().isoformat())
+    if events is None:
+        try:
+            back = max(2, (dt.date.today() - dt.date.fromisoformat(day)).days + 2)
+        except ValueError:
+            back = 2
+        events = db.list_all_calendar_events(user["id"], days_back=back, days_ahead=1)
+    ev = match_event(events, start, title) if start else match_event_by_title(events, day, title, tz)
+    if ev and is_generic_title(title):
+        title = ev.get("title") or title
+    if ev and start and not end:
+        end = ev.get("end_time")
+        if isinstance(end, str):
+            end = dt.datetime.fromisoformat(end.replace("Z", "+00:00"))
+    attendees = [a for a in (ev.get("attendees") or []) if isinstance(a, dict) and "resource.calendar" not in str(a.get("email"))] if ev else []
+    return {"title": title, "meeting_date": day, "start": start, "end": end, "event": ev, "attendees": attendees, "adhoc": ev is None}
 
 
 def title_start(doc_name: str, tz: dt.tzinfo | None = None) -> dt.datetime | None:
@@ -231,8 +290,10 @@ def import_meet_notes(db: Database, client: GoogleWorkspaceClient, user: dict[st
                 start = None
         title = clean_note_title(name)
         ev = match_event(events, start, title)
-        if ev and (_GENERIC.match(title) or not title):
+        if ev and is_generic_title(title):
             title = ev.get("title") or title
+        if old and is_generic_title(title) and not is_generic_title(old.get("title") or ""):
+            title = old["title"]   # the AI (or you) already named this meeting
         dur = note_duration_min(text)
         end = start + dt.timedelta(minutes=dur) if start and dur else (ev.get("end_time") if ev else None)
         if isinstance(end, str):
@@ -254,7 +315,7 @@ def import_meet_notes(db: Database, client: GoogleWorkspaceClient, user: dict[st
             transcript_text=text[:200000],
             raw_md=text[:200000],
             meta={"drive_name": name, "drive_modified": modified, "owners": f.get("owners") or [],
-                  "duration_min": dur},
+                  "duration_min": dur, "adhoc": ev is None},
         )
         imported += 1
     return imported, unchanged

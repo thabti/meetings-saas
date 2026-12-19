@@ -679,6 +679,21 @@ class Database:
             ).fetchone()
             return _dec_meeting(row, user_id)
 
+    def get_meeting_by_external_id(self, user_id: str, external_id: str) -> dict[str, Any] | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM meetings WHERE user_id = %s AND external_id = %s",
+                (user_id, external_id),
+            ).fetchone()
+            return _dec_meeting(row, user_id)
+
+    def update_meeting_title(self, user_id: str, meeting_id: str, title: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE meetings SET title = %s, updated_at = now() WHERE user_id = %s AND id = %s",
+                (_enc_s(user_id, "meetings", "title", title.strip()[:200]), user_id, meeting_id),
+            )
+
     def update_meeting_summary(
         self,
         user_id: str,

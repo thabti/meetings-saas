@@ -77,6 +77,20 @@ function getSyncState() {
   return readJson(statePath(), { hashes: {}, lastSync: null, totalSynced: 0 });
 }
 
+// local calendar day (not UTC: a recording at 01:00 in Dubai belongs to today, not yesterday)
+function localDate(d) {
+  const x = d instanceof Date ? d : new Date(d);
+  if (isNaN(x)) return '';
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+}
+// ISO time with offset from an ISO string, epoch seconds or epoch ms ('' if unknown)
+function isoTime(v) {
+  if (v === null || v === undefined || v === '') return '';
+  const n = typeof v === 'number' ? v : (/^\d+(\.\d+)?$/.test(String(v)) ? Number(v) : NaN);
+  const d = isNaN(n) ? new Date(String(v)) : new Date(n < 1e12 ? n * 1000 : n);
+  return isNaN(d) ? '' : d.toISOString();
+}
+
 function contentHash(s) {
   return crypto.createHash('sha256').update(s || '', 'utf8').digest('hex').slice(0, 24);
 }
@@ -113,7 +127,10 @@ function collectGranola(filePath) {
       if (!doc || doc.deleted_at) continue;
       const id = String(doc.id || '');
       const title = String(doc.title || 'Granola Meeting').trim();
-      const date = String(doc.created_at || new Date().toISOString()).slice(0, 10);
+      const ev = doc.google_calendar_event || {};
+      const start = isoTime((ev.start && (ev.start.dateTime || ev.start.date)) || doc.created_at);
+      const end = isoTime(ev.end && (ev.end.dateTime || ev.end.date));
+      const date = start ? localDate(start) : localDate(new Date());
       const notes = String(doc.notes_markdown || doc.notes_plain || extractProseMirror(doc.notes) || '').trim();
       const tr = Array.isArray(transcripts[id])
         ? transcripts[id].map(s => `${s.source || 'Speaker'}: ${s.text || ''}`).join('\n')
@@ -127,7 +144,9 @@ function collectGranola(filePath) {
         external_id: `granola:${id || contentHash(content)}`,
         source: 'granola',
         title,
-        meeting_date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10),
+        meeting_date: date,
+        start_time: start,
+        end_time: end,
         content: content.slice(0, 140000),
         attendees: attendees.slice(0, 20),
       });
@@ -202,12 +221,14 @@ function collectAnarlog(dbPath) {
         const ppl = q(`SELECT COALESCE(NULLIF(p.display_name,''), NULLIF(h.name,''), NULLIF(p.email,''), h.email) AS name FROM session_participants p LEFT JOIN humans h ON h.id=p.human_id AND h.deleted_at IS NULL WHERE p.session_id='${sid}' AND p.deleted_at IS NULL;`);
         attendees = ppl.map(p => p.name).filter(Boolean).slice(0, 20);
       } catch {}
-      const date = String(s.started_at || s.created_at || new Date().toISOString()).slice(0, 10);
+      const start = isoTime(s.started_at || s.created_at), end = isoTime(s.ended_at);
       items.push({
         external_id: `anarlog:${s.id}`,
         source: 'anarlog',
         title: String(s.title || 'Anarlog Meeting').trim(),
-        meeting_date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10),
+        meeting_date: start ? localDate(start) : localDate(new Date()),
+        start_time: start,
+        end_time: end,
         content: content.slice(0, 140000),
         attendees,
       });
@@ -238,7 +259,7 @@ function collectFolder(dirPath, sourceName) {
         external_id: `folder:${path.basename(dirPath)}:${ent.name}`,
         source: sourceName || 'drop_folder',
         title,
-        meeting_date: mDate ? mDate[1] : st.mtime.toISOString().slice(0, 10),
+        meeting_date: mDate ? mDate[1] : localDate(st.mtime),
         content: content.slice(0, 140000),
         attendees: [],
       });
@@ -610,6 +631,7 @@ ipcMain.handle('rec-finish', async (_e, customTitle) => {
   const wavFile = recState.file;
   const dataBytes = recState.bytes;
   const title = String(customTitle || recState.title || 'Recorded Meeting').trim();
+  const startedAt = recState.startedAt || new Date().toISOString(), endedAt = new Date().toISOString();
   const ws = recState.stream;
   recState.active = false;
   recState.stream = null;
@@ -658,13 +680,16 @@ ipcMain.handle('rec-finish', async (_e, customTitle) => {
           external_id: `local-rec:${path.basename(wavFile, '.wav')}`,
           source: 'local_recorder',
           title,
-          meeting_date: new Date().toISOString().slice(0, 10),
+          meeting_date: localDate(startedAt),
+          start_time: startedAt,   // the server links it to the calendar event at that time, or keeps it as ad hoc
+          end_time: endedAt,
           content: transcript,
           attendees: [],
         }),
       });
       if (resp.ok) {
-        addLog(`✓ Transcribed locally & synced: ${title}`);
+        const info = await resp.json().catch(() => ({}));
+        addLog(`✓ Transcribed locally & synced: ${info.title || title}${info.calendar_event ? ` · linked to “${info.calendar_event}”` : info.adhoc ? ' · ad hoc (not on your calendar)' : ''}`);
         if (Notification.isSupported()) {
           new Notification({ title: 'Meeting Transcribed', body: `“${title}” transcribed locally and synced to Meetings Cloud.` }).show();
         }

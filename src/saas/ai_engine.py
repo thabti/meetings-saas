@@ -584,8 +584,9 @@ class AIEngine:
                     },
                 },
                 "suggested_project": {"type": "string"},
+                "title": {"type": "string"},
             },
-            "required": ["summary_md", "decisions", "actions", "suggested_project"],
+            "required": ["summary_md", "decisions", "actions", "suggested_project", "title"],
         }
         content = (meeting.get("transcript_text") or meeting.get("raw_md") or meeting.get("summary_md") or "")[:40000]
         prompt = (
@@ -597,7 +598,8 @@ class AIEngine:
             "- summary_md: concise markdown summary (3-6 bullets)\n"
             "- decisions: concrete decisions made (empty list if none)\n"
             "- actions: specific follow-up action items with owner, due_date (YYYY-MM-DD or ''), priority (high/normal/low)\n"
-            "- suggested_project: short project/workstream name (2-4 words)\n\n"
+            "- suggested_project: short project/workstream name (2-4 words)\n"
+            "- title: a short, specific title for this meeting (3-7 words) from what was discussed, e.g. \"Checkout API latency review\"\n\n"
             f"MEETING CONTENT:\n{content}"
         )
         return self.run_json(user, prompt, schema, job_type="analyze_meeting")

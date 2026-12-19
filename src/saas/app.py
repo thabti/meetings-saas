@@ -49,6 +49,8 @@ from saas.google_oauth import (
 from saas.sync_service import (
     _clean_vtt_or_srt,
     _slug,
+    is_generic_title,
+    place_meeting,
     enrich_meeting_google_context,
     generate_event_prep,
     generate_meeting_analysis,
@@ -1239,20 +1241,42 @@ open "/Applications/Meetings Sync.app"
         content = str(body.get("content") or "").strip()
         if not content:
             raise HTTPException(status_code=400, detail="content is required")
-        mdate = str(body.get("meeting_date") or dt.date.today().isoformat())[:10]
         ext_id = str(body.get("external_id") or f"{source}-{uuid.uuid4().hex[:12]}")[:120]
         attendees = body.get("attendees") if isinstance(body.get("attendees"), list) else []
         clean = _clean_vtt_or_srt(content) if ("-->" in content or content.lstrip().startswith("WEBVTT")) else content
 
+        def _ts(v: Any) -> dt.datetime | None:
+            try:
+                return dt.datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
+            except ValueError:
+                return None
+        # recordings and exports that aren't on the calendar (ad hoc calls) are kept as their own meetings; ones that
+        # are get linked to their event (attendees, end time, a real title instead of "Recorded Meeting")
+        start, end = _ts(body.get("start_time")), _ts(body.get("end_time"))
+        try:
+            place = place_meeting(database, user, title, start, end, day=str(body.get("meeting_date") or "")[:10])
+        except Exception:
+            place = {"title": title, "meeting_date": str(body.get("meeting_date") or dt.date.today().isoformat())[:10],
+                     "start": start, "end": end, "event": None, "attendees": [], "adhoc": True}
+        old = database.get_meeting_by_external_id(user["id"], ext_id)
+        final_title = place["title"]
+        if old and is_generic_title(final_title) and not is_generic_title(old.get("title") or ""):
+            final_title = old["title"]   # already named by the AI or by you
+        people = list(attendees) + [a for a in place["attendees"] if (a.get("name") or a.get("email")) not in attendees]
+
         meeting = database.upsert_meeting(
             user_id=user["id"],
             external_id=ext_id,
-            title=title,
-            meeting_date=mdate,
+            title=final_title,
+            meeting_date=place["meeting_date"],
             source=source,
-            attendees=attendees,
+            start_time=place["start"],
+            end_time=place["end"],
+            attendees=people,
+            calendar_event_id=str(place["event"]["id"]) if place["event"] else "",
             transcript_text=clean[:150000],
             raw_md=content[:150000],
+            meta={"adhoc": place["adhoc"], "ingest_source": source},
         )
 
         def _post_ingest(u: dict[str, Any], m: dict[str, Any]) -> None:
@@ -1267,7 +1291,8 @@ open "/Applications/Meetings Sync.app"
                 pass
 
         background.add_task(_post_ingest, user, meeting)
-        return {"ok": True, "meeting_id": meeting["id"], "title": meeting["title"]}
+        return {"ok": True, "meeting_id": meeting["id"], "title": meeting["title"], "adhoc": place["adhoc"],
+                "calendar_event": (place["event"] or {}).get("title") or ""}
 
     # ---------- Full Meetings-Compatible API Layer (for ported app.html UI) ----------
 
