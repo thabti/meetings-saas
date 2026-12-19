@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Sign in — Meetings</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -99,6 +100,12 @@ p.sub { margin: 0 0 22px; color: var(--text-2); font-size: 14px; line-height: 1.
   background: var(--warn-bg); color: var(--warn-fg); border: 1px solid var(--warn-line); display: none;
 }
 .foot { margin-top: 14px; text-align: center; font-size: 12px; color: var(--muted); }
+@media (max-width: 520px) {
+  body { min-height: 100dvh; padding: calc(18px + env(safe-area-inset-top, 0px)) 14px calc(24px + env(safe-area-inset-bottom, 0px)); align-items: flex-start; }
+  .card { padding: 22px 18px 20px; }
+  .btn { height: 46px; font-size: 15px; }
+  .field input { height: 44px; font-size: 16px; }
+}
 </style>
 </head>
 <body>

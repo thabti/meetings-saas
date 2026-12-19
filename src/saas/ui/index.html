@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Meetings</title>
 <link id="fav" rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -983,17 +985,84 @@ mark.hl { cursor: pointer; }
 .txwrap p { margin: 6px 0; font-size: 13.5px; }
 @media (max-width: 1100px) { .cols, .home { grid-template-columns: 1fr; } .cols > div + div, .home > div + div { border-left: 0; padding-left: 0; } }
 @media (max-width: 820px) {
-  :root { --navw: 60px; } .app { position: static; } .body { grid-template-columns: 1fr; } .side { border-left: 0; border-top: 1px solid var(--line); }
-  .main { padding: 16px; --padt: 16px; --padx: 16px; }
-  .app .brand span, .app .tabs .lbl, .app .navbtn .lbl, .app .navfoot .lbl, .app .pplabel, .app .ppitem .lbl, .app .ppnew, .app .ppdots, .app .search kbd { display: none; }
-  .app .navhd { flex-direction: column; height: auto; gap: 6px; } .app .brand { padding-left: 0; justify-content: center; flex: none; }
-  .app .hnav { width: 100%; justify-content: center; gap: 2px; } .app .hnav [data-hhome] { display: none; } .app .hnav button { width: 19px; height: 24px; }
-  .app .search input { padding: 0; color: transparent; cursor: pointer; } .app .search input::placeholder { color: transparent; } .app .search .sic { left: 12px; }
-  .app .tabs button, .app .navbtn, .app .ppitem, .app .refresh > button { justify-content: center; padding: 0; }
-  .app .tabs button, .app .refresh { overflow: visible; }
-  .app .tabs .count { position: absolute; top: -5px; right: -6px; padding: 0 5px; font-size: 10px; line-height: 16px; min-width: 18px; text-align: center; border: 2px solid var(--sidebar); box-sizing: content-box; }
-  .app .refresh > button.att { top: -4px; right: -5px; padding: 0 4px; font-size: 10px; height: 16px; min-width: 16px; line-height: 16px; border: 2px solid var(--sidebar); box-sizing: content-box; }
-  .app .navfoot .st2 { justify-content: center; padding: 2px 0; }
+  :root { --navw: 0px; --mob-bar: 62px; }
+  html, body { height: auto; min-height: 100dvh; overflow-x: hidden; }
+  .app { position: static; display: block; min-height: 100dvh; border-top: 0; }
+  .body { display: block; min-height: calc(100dvh - 52px - var(--mob-bar)); }
+  .main { padding: 14px 16px calc(var(--mob-bar) + 28px + env(safe-area-inset-bottom, 0px)); --padt: 14px; --padx: 16px; --tbh: 0px; overflow: visible; }
+  .main > .topbar { display: none; }
+  .main > .mwide, .main > .mwide.meetingWide { display: block; }
+  .mchat { position: static; max-height: none; border-left: 0; border-top: 1px solid var(--line); padding: 18px 0 0; margin-top: 22px; }
+  .side { border-left: 0; border-top: 1px solid var(--line); padding: 16px 16px calc(var(--mob-bar) + 24px + env(safe-area-inset-bottom, 0px)); }
+  .sidefoot { display: none; }
+  .side.mob-hidden { display: none; }
+
+  /* Mobile slide-over navigation drawer (reuses .top) */
+  .top {
+    position: fixed; top: 0; left: 0; bottom: 0; width: min(290px, 84vw); z-index: 95;
+    transform: translateX(-105%); transition: transform .22s cubic-bezier(.2,.8,.2,1);
+    box-shadow: 16px 0 40px rgba(30,24,16,.2); overflow-y: auto;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 12px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .top.mob-open { transform: translateX(0); }
+  #mobBack { position: fixed; inset: 0; z-index: 94; background: rgba(24,22,18,.38); backdrop-filter: blur(2px); }
+  #mobBack[hidden] { display: none; }
+  .top .navtg { display: none; }
+
+  /* Mobile top header */
+  #mobHdr {
+    position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 8px;
+    height: calc(52px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 12px 0;
+    background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+  }
+  #mobHdr .mbrand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; flex: 1; min-width: 0; }
+  #mobHdr .mbrand img { width: 22px; height: 22px; flex: none; }
+  #mobHdr .mbrand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mobHdr .mbtn { width: 38px; height: 38px; border-radius: 9px; display: inline-grid; place-items: center; color: var(--text-2); flex: none; }
+  #mobHdr .mbtn:active { background: var(--soft-2); }
+  #mobHdr .mbtn svg { width: 19px; height: 19px; stroke-width: 1.9; }
+
+  /* Native-style fixed mobile bottom tab bar */
+  #mobNav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(16px);
+    border-top: 1px solid var(--line);
+    padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px));
+  }
+  #mobNav button {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 48px; border-radius: 9px; color: var(--muted); font-size: 10.5px; font-weight: 550; position: relative;
+  }
+  #mobNav button svg { width: 20px; height: 20px; stroke-width: 1.9; }
+  #mobNav button.on { color: var(--accent); }
+  #mobNav .mbadge {
+    position: absolute; top: 3px; right: calc(50% - 18px);
+    background: var(--accent); color: #fff; font-size: 9.5px; font-weight: 700;
+    border-radius: 99px; padding: 0 5px; line-height: 15px; min-width: 15px; text-align: center;
+  }
+
+  /* Touch-friendly Settings, Actions, Tabs, Modals, and anti-zoom inputs */
+  .setrow { flex-direction: column; align-items: stretch; gap: 10px; }
+  .setrow .sc { text-align: left; max-width: none; width: 100%; }
+  .setrow .sc > div { justify-content: flex-start !important; }
+  .ai-head { flex-wrap: wrap; }
+  .ai-acts { width: 100%; justify-content: flex-end; margin-top: 4px; }
+  .mtabs { top: calc(52px + env(safe-area-inset-top, 0px)); scrollbar-width: none; }
+  .mtabs::-webkit-scrollbar { display: none; }
+  .mtabs button { padding: 10px 12px; min-height: 42px; }
+  .act { grid-template-columns: 20px minmax(0,1fr) auto; gap: 10px; padding: 12px 0; }
+  .act input { width: 18px; height: 18px; }
+  .act .pin, .act .mya .myb, .apc .apcx { opacity: 1; }
+  .apg { grid-template-columns: 1fr; }
+  .graph-stage { height: 380px; min-height: 320px; }
+  .projdlg { width: calc(100vw - 20px); max-width: none; max-height: 88dvh; overflow: auto; border-radius: 14px; }
+  input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px !important; }
+  .netbar { bottom: calc(var(--mob-bar) + 12px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (min-width: 821px) {
+  #mobHdr, #mobNav, #mobBack { display: none !important; }
 }
 
 /* quick view: emails and files in a big panel sliding in from the right (90% of the screen) */
@@ -1351,6 +1420,14 @@ mark.hl { cursor: pointer; }
   </form>
 </dialog>
 <div class="app">
+  <header id="mobHdr" aria-label="Mobile navigation">
+    <button class="mbtn" id="mobMenuBtn" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="mbrand"><img src="/logo.svg" alt=""><span id="mobTitle">Meetings</span></div>
+    <button class="mbtn" id="mobSearchBtn" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+    <button class="mbtn" id="mobCalBtn" aria-label="Toggle calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+    <button class="mbtn" id="mobAddBtn" aria-label="Add note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div id="mobBack" hidden></div>
   <aside class="top" id="nav">
     <div class="navhd"><div class="brand"><img src="/logo.svg" alt=""><span>Meetings</span><span class="brand-badge lbl">Cloud</span></div>
       <div class="hnav"><button data-hback title="Back (⌘[)" aria-label="Back" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><button data-hfwd title="Forward (⌘])" aria-label="Forward" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></div></div>
@@ -1369,6 +1446,7 @@ mark.hl { cursor: pointer; }
     <div class="navfoot">
       <div class="upd" id="upd" hidden role="status"></div>
       <button class="navbtn" id="saasAddNoteBtn" title="Add meeting note or upload transcript"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Add note</span></button>
+      <a class="navbtn" href="/download/mac-tray" title="Download Meetings Sync for Mac (.dmg)" style="text-decoration:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span class="lbl">Download Tray App</span></a>
       <button class="navbtn" data-tab="settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="lbl">Settings</span></button>
       <div class="refresh" id="refresh"><button id="refresh-btn" title="Sync Google Calendar &amp; Meet notes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg><span class="lbl" id="refresh-t">Refresh</span></button><button class="att" id="att" hidden title="Background work that keeps failing"></button><div class="rpop" id="rpop" hidden></div></div>
       <button class="navbtn navtg" id="navtg" title="Collapse sidebar (⌘\)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span class="lbl">Collapse</span></button>
@@ -1379,6 +1457,13 @@ mark.hl { cursor: pointer; }
   <div class="netbar" id="netbar" hidden></div>
   <div class="body"><main class="main" id="main"><div class="hvload">Loading…</div></main><aside class="side" id="side"></aside></div>
   <nav id="toc" hidden aria-label="Page outline"></nav>
+  <nav id="mobNav" aria-label="Primary mobile tabs">
+    <button data-mob-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+    <button data-mob-tab="meetings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><span>Meetings</span></button>
+    <button data-mob-tab="actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/></svg><span>Actions</span><span class="mbadge" id="mobMineN" hidden></span></button>
+    <button data-mob-tab="ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Ask</span></button>
+    <button id="mobMoreBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg><span>More</span></button>
+  </nav>
 </div>
 <button id="annbtn" hidden>Annotate</button>
 <div id="annpop" hidden></div>
@@ -1522,14 +1607,12 @@ const weekOf = d => addDays(d, -((d.getDay() - WEEK_START + 7) % 7));
 const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, ' ').trim();
 const nowHM = () => { const n = new Date(); return `${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}`; };
 const range = x => x.all_day ? 'All day' : x.start ? `${x.start}${x.end ? '–' + x.end : ''}` : '';
-// Absolute dates and times: 2026/12/17 10:58 GMT+04:00 (unambiguous across locales and time zones)
+// Absolute dates and times in the viewer's own time zone: 2026/12/17 10:58
 const p2 = n => String(n).padStart(2, '0');
-const gmt = d => { const o = -d.getTimezoneOffset(), a = Math.abs(o); return `GMT${o < 0 ? '-' : '+'}${p2(Math.floor(a / 60))}:${p2(a % 60)}`; };
 const ymd = d => `${d.getFullYear()}/${p2(d.getMonth() + 1)}/${p2(d.getDate())}`;
-const stamp = t => { if (!t) return ''; const d = t instanceof Date ? t : new Date(t); return isNaN(d) ? '' : `${ymd(d)} ${p2(d.getHours())}:${p2(d.getMinutes())} ${gmt(d)}`; };
-// a meeting or event: "Wed 2026/12/17 10:58–11:30 GMT+04:00"
-const whenOf = x => { const d = pd(x.date); if (x.all_day || !x.start) return `${fmt(d, {weekday: 'short'})} ${ymd(d)}${x.all_day ? ' · All day' : ''}`;
-  return `${fmt(d, {weekday: 'short'})} ${ymd(d)} ${range(x)} ${gmt(new Date(`${x.date}T${x.start}`))}`; };
+const stamp = t => { if (!t) return ''; const d = t instanceof Date ? t : new Date(t); return isNaN(d) ? '' : `${ymd(d)} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+// a meeting or event: "Thu 2026/12/17 10:58–11:30"
+const whenOf = x => { const d = pd(x.date); return `${fmt(d, {weekday: 'short'})} ${ymd(d)}${x.all_day ? ' · All day' : x.start ? ' ' + range(x) : ''}`; };
 const ago = t => { if (!t) return ''; const s = (Date.now() - new Date(t)) / 1000; return s < 90 ? 'just now' : s < 3600 ? `${Math.round(s/60)}m ago` : s < 86400 ? `${Math.round(s/3600)}h ago` : stamp(t); };
 const provName = p => ({codex: 'Codex', antigravity: 'Antigravity', claude: 'Claude', demo: 'Demo data'})[p] || 'Claude';
 const list = a => a && a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
@@ -2267,7 +2350,7 @@ document.addEventListener('mousedown', e => { if (OP && !e.target.closest('#opop
 function contextBlock(c, opts = {}) {
   const title = opts.title || 'From email &amp; files';
   const recheck = opts.mid ? `<button class="more" data-job="enrich" data-mid="${esc(opts.mid)}" ${opts.job === 'running' ? 'disabled' : ''} style="text-transform:none;letter-spacing:0;font-weight:500">${opts.job === 'running' ? 'Checking…' : 'Re-check'}</button>` : '';
-  if (!c) return `<section><p class="label">${title} ${recheck}</p><div class="empty small">${opts.job === 'running' ? 'Searching Gmail and Drive… about a minute.' : 'Related emails and documents appear here automatically after the meeting.'}</div></section>`;
+  if (!c) return `<section><p class="label">${title} ${recheck}</p><div class="empty small">${opts.job === 'running' ? '<span class="spin"></span> Searching Gmail and Drive, reading attachments (PDF, Word, PowerPoint, Excel)… about a minute.' : `Related emails, Drive files and attachments are gathered automatically for recent meetings.${opts.mid ? ` <button class="btn2" data-job="enrich" data-mid="${esc(opts.mid)}" style="margin-left:6px">Find email &amp; files now</button>` : ''}`}</div></section>`;
   const threads = c.threads || [], docs = c.docs || [], asks = c.open_asks || [], pts = c.context || [], chats = c.chats || [];
   // Google Chat messages (Workspace CLI only): the link is best-effort, built from the message's space/thread id
   const chatRows = () => chats.map(x => `<div class="erow" data-erow><span class="ek">${kic('chat', 'Google Chat')}</span>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener" class="es">${esc(x.space || 'Google Chat')}</a>` : `<span class="es">${esc(x.space || 'Google Chat')}</span>`}
@@ -2281,7 +2364,7 @@ function contextBlock(c, opts = {}) {
     const dc = docs.map(d => `<div class="erow" data-erow><span class="ek">${kic('doc', 'Document')}</span><a href="${esc(d.url)}" target="_blank" rel="noopener" class="es">${esc(d.title)}</a>
       <span class="ef">${[d.owner, d.modified].filter(Boolean).map(esc).join(' · ')}</span><div class="ew">${esc(d.why)}</div></div>`).join('');
     const box = (t, n, b) => `<div class="cbox"><p class="label">${t}${n ? ` · ${n}` : ''}</p>${b}</div>`;
-    return `<div class="tools"><span>Gmail &amp; Drive checked ${ago(c.generated_at)}${(() => { const n = filesOf(c).att.length; return n ? ` · ${n} attachment${n > 1 ? 's' : ''}` : ''; })()}</span><span class="sp"></span>${recheck}</div>
+    return `<div class="tools"><span>Gmail &amp; Drive checked ${ago(c.generated_at)}${(() => { const n = filesOf(c).att.length; return n ? ` · ${n} attachment${n > 1 ? 's' : ''}` : ''; })()}${(c.warnings || []).length ? ` · <span style="color:var(--amber)" title="${esc(c.warnings.join('\n'))}">${c.warnings.length} note${c.warnings.length > 1 ? 's' : ''}</span>` : ''}</span><span class="sp"></span>${recheck}</div>
       <div class="cgrid"><div>${pts.length ? box('What’s new', 0, `<div class="doc ctx" style="max-width:none">${list(pts)}</div>`) : ''}
         ${asks.length ? box('Waiting for a reply', asks.length, asks.map(a => `<div class="crow"><b>${esc(a.who)}</b><span>${esc(a.ask)}</span></div>`).join('')) : ''}</div>
       <div>${threads.length ? box('Emails', threads.length, em) : ''}${chats.length ? box('Chat', chats.length, chatRows()) : ''}${(() => { const f = filesOf(c), n = f.docs.length + f.att.length + f.links.length; return n ? box('Files', n, fileRows(f)) : ''; })()}</div></div>`;
@@ -2292,7 +2375,7 @@ function contextBlock(c, opts = {}) {
       <div class="ew">${esc(t.why)}</div></div>`).join('');
     const dc = docs.map(d => `<div class="erow" data-erow><span class="ek">${kic('doc', 'Document')}</span><a href="${esc(d.url)}" target="_blank" rel="noopener" class="es">${esc(d.title)}</a>
       <span class="ef">${[d.owner, d.modified].filter(Boolean).map(esc).join(' · ')}</span><div class="ew">${esc(d.why)}</div></div>`).join('');
-    return `<div class="tools"><span>Gmail &amp; Drive checked ${ago(c.generated_at)}${(() => { const n = filesOf(c).att.length; return n ? ` · ${n} attachment${n > 1 ? 's' : ''}` : ''; })()}</span><span class="sp"></span>${recheck}</div><div class="ctxflat">
+    return `<div class="tools"><span>Gmail &amp; Drive checked ${ago(c.generated_at)}${(() => { const n = filesOf(c).att.length; return n ? ` · ${n} attachment${n > 1 ? 's' : ''}` : ''; })()}${(c.warnings || []).length ? ` · <span style="color:var(--amber)" title="${esc(c.warnings.join('\n'))}">${c.warnings.length} note${c.warnings.length > 1 ? 's' : ''}</span>` : ''}</span><span class="sp"></span>${recheck}</div><div class="ctxflat">
       ${pts.length ? `<h3>What they add</h3><div class="doc ctx" style="max-width:none">${list(pts)}</div>` : ''}
       ${asks.length ? `<h3>Waiting for a reply · ${asks.length}</h3>${asks.map(a => `<div class="crow"><b>${esc(a.who)}</b><span>${esc(a.ask)}</span></div>`).join('')}` : ''}
       ${threads.length ? `<h3>Emails · ${threads.length}</h3>${em}` : ''}${chats.length ? `<h3>Chat · ${chats.length}</h3>${chatRows()}` : ''}${(() => { const f = filesOf(c), n = f.docs.length + f.att.length + f.links.length; return n ? `<h3>Files · ${n}</h3>${fileRows(f)}` : ''; })()}</div>`;
@@ -5362,7 +5445,7 @@ function setupSection() {
       ${step('sources', 'Note sources', `${D.meetings.length} meeting${D.meetings.length === 1 ? '' : 's'} · upload transcripts or load demo`, D.meetings.length > 0)}
       ${step('google', 'Google Workspace', g.connected ? `Connected · ${esc(u.email || '')}` : 'Optional · Meet notes, email, Drive and calendar', !!g.connected)}
     </div>
-    <div class="sacts"><a class="btn2" href="/setup#welcome">Walk through the whole setup</a> <a class="btn2" href="/install" target="_blank">Install desktop app…</a></div>
+    <div class="sacts"><a class="btn2" href="/setup#welcome">Walk through the whole setup</a> <a class="btn2" href="/install" target="_blank">Install desktop app…</a> <a class="btn2" href="/download/mac-tray" style="background:var(--ink);color:#fff;border-color:var(--ink);text-decoration:none">Download Tray App (.dmg)</a></div>
   </section>
   <section class="setsec"><p class="label">Account &amp; workspace</p>
     ${row('Your name', 'Actions owned by this name count as yours across Meetings and Actions.',
@@ -5653,6 +5736,7 @@ function render() {
   const focusId = act && act.id && act.closest && act.closest('#main') ? act.id : null, caret = focusId ? [act.selectionStart, act.selectionEnd] : null;
   $('#main').innerHTML = topBar() + (S.tab === 'meetings' && S.sel ? dayStrip() : '') + (S.tab === 'actions' ? viewActions() : S.tab === 'home' ? (S.hv === 'decisions' ? viewDecisions() : S.hv === 'deps' ? viewDeps() : S.hv === 'people' ? viewPeople() : viewHome()) : S.tab === 'projects' ? viewProjects() : S.tab === 'graph' ? viewGraph() : S.tab === 'ask' ? viewAsk() : S.tab === 'settings' ? viewSettings() : S.tab === 'timeline' ? viewTimeline() : viewMeetings());
   if (S.tab === 'graph') setTimeout(mountGraphCanvas, 0);
+  syncMobileNav();
   Object.entries(keep).forEach(([id, v]) => { const t = document.getElementById(id); if (t) t.value = v; });
   { const t = $('#addact'); if (t?.value) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 240) + 'px'; addPreview(); } }
   if (focusId) { const t = document.getElementById(focusId); if (t) { t.focus(); try { t.setSelectionRange(...caret); } catch (_) {} } }
@@ -6368,13 +6452,13 @@ function filesOf(c) {
 function fileRows({docs, att, links = [], mid = ''}) {
   const m = mid && !mid.startsWith('event:') ? noteById(mid) : null, job = m?.jobs?.attachments;
   const todo = att.filter(a => !a.saved || a.saved.status === 'failed').length;
-  const pull = m && todo ? `<div class="fpull">${CLIP}<span>${todo} attachment${todo > 1 ? 's' : ''} not on this Mac yet</span><span class="sp"></span><button class="more" data-job="attachments" data-mid="${esc(m.id)}" ${job === 'running' ? 'disabled' : ''} title="Download them from Gmail, read them and say what each one is">${job === 'queued' ? 'Queued · offline' : job === 'running' ? 'Pulling…' : 'Pull'}</button></div>` : '';
+  const pull = m && todo ? `<div class="fpull">${CLIP}<span>${todo} attachment${todo > 1 ? 's' : ''} not read yet</span><span class="sp"></span><button class="more" data-job="attachments" data-mid="${esc(m.id)}" ${job === 'running' ? 'disabled' : ''} title="Download them from Gmail, read them and say what each one is">${job === 'queued' ? 'Queued · offline' : job === 'running' ? 'Pulling…' : 'Pull'}</button></div>` : '';
   return pull + docs.map(d => `<div class="erow" data-erow><span class="ek">${kic('doc', 'Drive document')}</span><a href="${esc(d.url)}" target="_blank" rel="noopener" class="es">${esc(d.title)}</a>
       <span class="ef">${[d.owner, d.modified].filter(Boolean).map(esc).join(' · ')}</span><div class="ew">${esc(d.why || '')}</div></div>`).join('')
   + att.map(a => { const s = a.saved || {}, local = s.status === 'saved' && s.url;
       const state = local ? '' : s.status === 'too_large' ? ' · over 12 MB, in Gmail' : s.status === 'failed' ? ' · couldn’t pull' : '';
-      return `<div class="erow fatt${local ? ' saved' : ''}" data-erow><span class="ek">${kic('att', 'Email attachment')}<span class="tag waiting_on_others" title="Email attachment${local ? ', saved on this Mac' : ''}">${esc(extOf(a.name))}</span></span>${local
-        ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" class="es" data-att title="Preview the copy saved on this Mac">${esc(a.name)}</a>`
+      return `<div class="erow fatt${local ? ' saved' : ''}" data-erow><span class="ek">${kic('att', 'Email attachment')}<span class="tag waiting_on_others" title="Email attachment${local ? ', opens here' : ''}">${esc(extOf(a.name))}</span></span>${local
+        ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" class="es" data-att title="Preview it here (read from Gmail)">${esc(a.name)}</a>`
         : `<a href="${esc(a.url)}" target="_blank" rel="noopener" class="es" title="Opens the email with this attachment">${esc(a.name)}</a>`}
       <span class="ef">${s.kind && KINDL[s.kind] ? `<span class="fk${s.relevance === 'high' ? ' hi' : ''}">${KINDL[s.kind]}</span>` : ''}${esc([fmtSize(s.size), a.from, a.date].filter(Boolean).join(' · '))}${esc(state)}</span>
       ${s.summary ? `<div class="fsum">${esc(s.summary)}</div>` : ''}
@@ -6408,8 +6492,8 @@ function fileKind(name, mime) {
   const ext = (n.match(/\.(\w{1,4})$/) || [])[1]; return ['', ext || 'FILE'];
 }
 const attChip = (a, href, saved) => { const [c, l] = fileKind(a.filename, a.mime), local = saved?.status === 'saved' && saved.url;
-  return `<a class="attc" href="${esc(local || href || '#')}" target="_blank" rel="noopener" ${local ? 'data-att' : 'data-ext'} title="${local ? 'Open the copy saved on this Mac' : 'Open in Gmail to view or download'}">
-    <span class="ai ${c}">${esc(l)}</span><span class="an"><b>${esc(a.filename)}</b><span>${esc([/^\s*[\d.,]+\s*[KMG]?i?B?\s*$/i.test(a.size || '') ? a.size : '', local ? 'saved on this Mac' : 'opens in Gmail'].filter(Boolean).join(' · '))}</span></span></a>`; };
+  return `<a class="attc" href="${esc(local || href || '#')}" target="_blank" rel="noopener" ${local ? 'data-att' : 'data-ext'} title="${local ? 'Preview it here (read from Gmail)' : 'Open in Gmail to view or download'}">
+    <span class="ai ${c}">${esc(l)}</span><span class="an"><b>${esc(a.filename)}</b><span>${esc([/^\s*[\d.,]+\s*[KMG]?i?B?\s*$/i.test(a.size || '') ? a.size : '', local ? 'preview' : 'opens in Gmail'].filter(Boolean).join(' · '))}</span></span></a>`; };
 const savedOf = (t, name) => (t?.attachments || []).find(x => attName(x).toLowerCase() === String(name || '').toLowerCase())?.saved
   || attIndex()[`${t?.url}|${String(name || '').toLowerCase()}`]?.saved;
 const linkChip = (u, label) => { const [c, l] = fileKind(u, ''); return `<a class="attc" href="${esc(u)}" target="_blank" rel="noopener">
@@ -6467,8 +6551,7 @@ const attByUrl = u => attIndex()[u] || {type: 'att', name: decodeURIComponent(u.
 function qvAtt(a) {  // preview a file saved on this Mac: PDF / image / text inline, Office files as a Quick Look page image
   const s = a.saved || {}, u = s.url, ext = (a.name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
   const head = {title: `<h2>${esc(a.name)}</h2><div class="qvm">${[s.kind && KINDL[s.kind], fmtSize(s.size), a.from, a.date].filter(Boolean).map(esc).join(' · ')}</div>${s.summary ? `<div class="qvw">${esc(s.summary)}</div>` : ''}`,
-    actions: `<button class="qvbtn" data-attopen="${esc(u)}" title="Open in its app on this Mac (Preview, Keynote, PowerPoint…)">${EXT}Open</button>
-      <button class="qvbtn" data-attopen="${esc(u)}" data-reveal title="Show the file in Finder">Show in Finder</button>
+    actions: `<a class="qvbtn" href="${esc(u)}" target="_blank" rel="noopener" data-ext title="Open in a new tab">${EXT}Open</a>
       ${a.mail ? `<a class="qvbtn" href="${esc(a.mail)}" target="_blank" rel="noopener" title="The email it came in">Email</a>` : ''}
       <a class="qvbtn qvx" href="${esc(u)}" download title="Download">⬇</a>`};
   const pts = (s.points || []).length ? `<ul class="qvpts">${s.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
@@ -6574,7 +6657,7 @@ async function qvMail(t) {
         <span class="mdate">${x.attachments.length ? `<span class="attn" title="${esc(x.attachments.map(a => a.filename).join(', '))}">${CLIP}${x.attachments.length}</span>` : ''}${esc(mailDate(x.date))}</span></header>
       ${fold(i) ? `<div class="msnip">${esc(mailUnwrap(x.body || '').replace(/\s+/g, ' ').slice(0, 160))}</div>` : ''}
       <div class="mb">${mailHtml(x.body || '')}</div>
-      ${x.attachments.length && !fold(i) ? `<div class="matt">${x.attachments.map(a => attChip(a, x.url || m.thread_url || t.url, savedOf(idx[t.url] || t, a.filename))).join('')}</div>` : ''}</article>`; }).join('');
+      ${x.attachments.length && !fold(i) ? `<div class="matt">${x.attachments.map(a => attChip(a, x.url || m.thread_url || t.url, savedOf(idx[t.url] || t, a.filename) || a.saved)).join('')}</div>` : ''}</article>`; }).join('');
   const last = msgs[msgs.length - 1];
   qvShell(head(m.subject, `${msgs.length} message${msgs.length > 1 ? 's' : ''} · loaded ${ago(m.generated_at)}`),
     `<div class="mlay noside"><div class="mthread">${body}${side ? `<div class="mlinks">${side}</div>` : ''}${replyBox(t, m, last)}</div></div>`);
@@ -7183,6 +7266,48 @@ document.addEventListener('dblclick', e => {
   else if (k === 'project' && ref) { S.tab = 'projects'; S.proj = ref; render(); }
   else if (k === 'person' && ref) { S.tab = 'home'; S.hv = 'people'; S.person = ref; render(); }
 });
+
+/* ---------- Mobile Navigation, Drawer & Calendar Toggle ---------- */
+function setMobDrawer(open) {
+  const nav = $('#nav'), back = $('#mobBack');
+  if (!nav || !back) return;
+  nav.classList.toggle('mob-open', open);
+  back.hidden = !open;
+}
+function syncMobileNav() {
+  const labels = {home: 'Home', meetings: 'Meetings', timeline: 'Timeline', projects: 'Projects', graph: 'Mind Map', ask: 'Ask', actions: 'Actions', settings: 'Settings'};
+  const mt = $('#mobTitle');
+  if (mt) mt.textContent = labels[S.tab] || 'Meetings';
+  document.querySelectorAll('#mobNav [data-mob-tab]').forEach(b => b.classList.toggle('on', b.dataset.mobTab === S.tab));
+  const deskN = $('#mine-n'), mobN = $('#mobMineN');
+  if (deskN && mobN) { mobN.textContent = deskN.textContent; mobN.hidden = deskN.hidden; }
+}
+$('#mobMenuBtn')?.addEventListener('click', () => setMobDrawer(!$('#nav').classList.contains('mob-open')));
+$('#mobMoreBtn')?.addEventListener('click', () => setMobDrawer(true));
+$('#mobBack')?.addEventListener('click', () => setMobDrawer(false));
+$('#mobAddBtn')?.addEventListener('click', openNoteDialog);
+$('#mobSearchBtn')?.addEventListener('click', () => { setMobDrawer(true); setTimeout(() => $('#q')?.focus(), 180); });
+$('#mobCalBtn')?.addEventListener('click', () => {
+  const side = $('#side');
+  if (!side) return;
+  side.classList.toggle('mob-hidden');
+  if (!side.classList.contains('mob-hidden')) side.scrollIntoView({behavior: 'smooth', block: 'start'});
+});
+document.addEventListener('click', e => {
+  const mb = e.target.closest('[data-mob-tab]');
+  if (mb) {
+    S.tab = mb.dataset.mobTab;
+    if (S.tab === 'home') S.hv = 'brief';
+    setMobDrawer(false);
+    render();
+    window.scrollTo({top: 0, behavior: 'instant'});
+    return;
+  }
+  if (window.innerWidth <= 820 && e.target.closest('#nav [data-tab], #nav .ppitem, #nav #saasAddNoteBtn')) {
+    setMobDrawer(false);
+  }
+});
+if (window.innerWidth <= 820) $('#side')?.classList.add('mob-hidden');
 </script>
 </body>
 </html>

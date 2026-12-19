@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Install Meetings</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -82,8 +83,8 @@ html.os-mac .win, html:not(.os-mac) .mac { display: none; }
 
   <!-- Safari -->
   <div id="v-safari" hidden>
-    <ol class="steps"><li>In the menu bar, choose <b>File → Add to Dock…</b></li><li>Click <b>Add</b>.</li></ol>
-    <p class="note">Safari doesn't show the Dock badge; Chrome does.</p>
+    <ol class="steps" id="safariSteps"><li>In the menu bar, choose <b>File → Add to Dock…</b></li><li>Click <b>Add</b>.</li></ol>
+    <p class="note">Opens Meetings as a standalone app with its own icon.</p>
     <p class="note"><a href="/">← Back to dashboard</a></p>
   </div>
 
@@ -106,6 +107,12 @@ const $ = s => document.querySelector(s);
 const show = id => document.querySelectorAll('main > div').forEach(d => d.hidden = d.id !== id);
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const ua = navigator.userAgent, isSafari = /Safari/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua);
+const isIOS = /iPhone|iPad|iPod/.test(ua);
+if (isIOS) {
+  document.documentElement.classList.remove('os-mac');
+  const ss = $('#safariSteps');
+  if (ss) ss.innerHTML = '<li>Tap the <b>Share</b> button at the bottom of Safari.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b> to open Meetings full-screen like a native iOS app.</li>';
+}
 let promptEv = null;
 
 if (standalone) show('v-app');

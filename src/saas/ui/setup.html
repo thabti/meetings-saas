@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Set up Meetings</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -195,6 +196,22 @@ input:focus, select:focus { border-color: var(--accent); outline: none; box-shad
 .nav { display: flex; align-items: center; gap: 10px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line-2); }
 .nav .sp { flex: 1; }
 .foot { text-align: center; font-size: 12.5px; color: var(--muted); margin-top: 16px; }
+@media (max-width: 600px) {
+  .wrap { padding: calc(16px + env(safe-area-inset-top, 0px)) 14px calc(32px + env(safe-area-inset-bottom, 0px)); }
+  .prog { gap: 5px; margin-bottom: 16px; }
+  .prog .lbl { display: none; }
+  .prog .on .lbl { display: block; font-size: 11px; }
+  .inst { padding: 12px; gap: 10px; }
+  .inst-acts { width: 100%; }
+  .inst-acts .btn { flex: 1; min-height: 38px; }
+  .btn { min-height: 42px; }
+  .btn.sm { min-height: 36px; }
+  input[type=text], input[type=password], select { font-size: 16px; height: 44px; }
+  .sum { grid-template-columns: 1fr; gap: 4px; }
+  .sum dt { margin-top: 8px; font-size: 12px; }
+  .boxhd { flex-direction: column; gap: 6px; }
+  .nav { position: sticky; bottom: 0; background: var(--surface); margin: 20px -18px -20px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); border-radius: 0 0 16px 16px; }
+}
 </style>
 </head>
 <body>
